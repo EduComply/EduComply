@@ -8,6 +8,18 @@ export const AuditAction = {
   AuthLogin: 'auth.login',
   AuthLoginDenied: 'auth.login_denied',
   AuthLogout: 'auth.logout',
+  // Phase 2 — ownership, delegation and entitlements (written by modules/access and courses)
+  CourseCreated: 'course.created',
+  CourseVersionCreated: 'course_version.created',
+  ModuleCreated: 'module.created',
+  CreatorPermissionGranted: 'creator_permission.granted',
+  CreatorPermissionUpdated: 'creator_permission.updated',
+  CreatorPermissionRevoked: 'creator_permission.revoked',
+  EntitlementGranted: 'entitlement.granted',
+  EntitlementActivated: 'entitlement.activated',
+  EntitlementRevoked: 'entitlement.revoked',
+  EntitlementExpired: 'entitlement.expired',
+  AccessDenied: 'authz.denied',
 } as const;
 
 export type AuditActionName = (typeof AuditAction)[keyof typeof AuditAction];
