@@ -1,4 +1,14 @@
 import { env } from './config/env.js';
+import {
+  AccessService,
+  revokeAccessOnRoleChange,
+} from './modules/access/application/accessService.js';
+import { systemClock } from './modules/access/application/ports.js';
+import {
+  accessTxFor,
+  PrismaAccessStore,
+} from './modules/access/infrastructure/prismaAccessStore.js';
+import { CourseService } from './modules/courses/application/courseService.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -13,7 +23,10 @@ import {
 } from './modules/auth/infrastructure/redisSessionRepositories.js';
 import type { CookiePolicy } from './modules/auth/presentation/cookies.js';
 import type { UserAdminService } from './modules/users/application/userAdmin.js';
-import { PrismaUserAdmin } from './modules/users/infrastructure/prismaUserAdmin.js';
+import {
+  PrismaUserAdmin,
+  type AccessLossHandler,
+} from './modules/users/infrastructure/prismaUserAdmin.js';
 import { PrismaUserDirectory } from './modules/users/infrastructure/prismaUserDirectory.js';
 import type { RateLimitStore } from './shared/http/rateLimit.js';
 import { getPrisma } from './shared/infrastructure/database/prisma.js';
@@ -26,11 +39,25 @@ export interface AppModules {
   auth: AuthService;
   userAdmin: UserAdminService;
   auditQuery: AuditQueryService;
+  /** Phase 2: entitlements, delegation and effective permissions. */
+  access: AccessService;
+  /** Phase 2: minimum course ownership, versions and modules. */
+  courses: CourseService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
   redirectUri: string;
 }
+
+/**
+ * Role-change hook for PrismaUserAdmin / grant-role: revokes delegated grants and open
+ * entitlements in the same transaction as the role change (audited).
+ */
+export const revokeOnRoleChange: AccessLossHandler = (tx, input) =>
+  revokeAccessOnRoleChange(accessTxFor(tx), input, systemClock, {
+    ...(input.requestId ? { requestId: input.requestId } : {}),
+    ...(input.ip ? { ip: input.ip } : {}),
+  });
 
 export function createIdentityProvider(): IdentityProvider {
   if (!env.oidcConfigured) return new UnconfiguredIdentityProvider();
@@ -53,6 +80,8 @@ export function createDefaultModules(
   overrides: { users?: UserDirectory; idp?: IdentityProvider } = {},
 ): AppModules {
   const redis = (): TtlStoreClient => getRedis();
+  const accessStore = new PrismaAccessStore(getPrisma);
+  const access = new AccessService(accessStore, systemClock);
   return {
     auth: new AuthService({
       idp: overrides.idp ?? createIdentityProvider(),
@@ -60,8 +89,12 @@ export function createDefaultModules(
       sessions: new RedisSessionRepository(redis),
       loginStates: new RedisLoginStateRepository(redis),
     }),
-    userAdmin: new PrismaUserAdmin(getPrisma),
+    userAdmin: new PrismaUserAdmin(getPrisma, revokeOnRoleChange),
     auditQuery: new PrismaAuditQuery(getPrisma),
+    access,
+    courses: new CourseService(accessStore, systemClock, (db, list) =>
+      access.permissionViews(db, list),
+    ),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,

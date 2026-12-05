@@ -33,7 +33,8 @@ export class MemoryUsers implements UserDirectory, UserAdminService {
   failing = false;
 
   /** Called on a role change, like PrismaUserAdmin's access-loss hook (Phase 2 fakes plug in). */
-  onRoleChanged: (userId: string, from: string, to: string) => void = () => undefined;
+  onRoleChanged: (userId: string, from: string, to: string, actorId: string) => Promise<void> =
+    async () => undefined;
 
   private record(
     action: string,
@@ -147,7 +148,7 @@ export class MemoryUsers implements UserDirectory, UserAdminService {
       { from, to: input.role },
       { id: user.id, reason: input.reason },
     );
-    this.onRoleChanged(user.id, from, input.role);
+    await this.onRoleChanged(user.id, from, input.role, input.actor.id);
     return user;
   }
 

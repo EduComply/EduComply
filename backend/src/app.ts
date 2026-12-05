@@ -2,7 +2,9 @@ import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { createDefaultModules, type AppModules } from './composition.js';
+import { accessRouter } from './modules/access/presentation/accessRouter.js';
 import { auditRouter } from './modules/audit/presentation/auditRouter.js';
+import { coursesRouter } from './modules/courses/presentation/coursesRouter.js';
 import { createAuthGuards } from './modules/auth/presentation/authGuards.js';
 import { authRouter } from './modules/auth/presentation/authRouter.js';
 import { usersRouter } from './modules/users/presentation/usersRouter.js';
@@ -71,6 +73,8 @@ export function createApp(options: AppOptions = {}): Express {
   );
   app.use(API_PREFIX, usersRouter({ guards, admin: modules.userAdmin }));
   app.use(API_PREFIX, auditRouter({ guards, audit: modules.auditQuery }));
+  app.use(API_PREFIX, accessRouter({ guards, access: modules.access }));
+  app.use(API_PREFIX, coursesRouter({ guards, courses: modules.courses }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
