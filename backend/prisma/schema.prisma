@@ -1,4 +1,5 @@
-// EduComply — Sprint 1 schema: identity, roles and audit.
+// EduComply — identity, roles and audit (Sprint 1) + course ownership, versions, modules,
+// delegated Course Creator permissions and access entitlements (Phase 2 foundation).
 // Source of truth: EduComply ER Diagram ("User & Authentication"),
 // Initial API Design v0.1 §4 (roles) and §9 (audit), Proposal v1.1 §11.
 // Later-sprint entities (Course, Enrollment, Video, …) are added in their sprints.
@@ -66,6 +67,18 @@ model User {
   identities  UserIdentity[]
   auditEvents AuditEvent[]   @relation("AuditActor")
 
+  ownedCourses          Course[]                  @relation("CourseOwner")
+  createdCourses        Course[]                  @relation("CourseCreatedBy")
+  createdVersions       CourseVersion[]           @relation("VersionCreatedBy")
+  createdModules        CourseModule[]            @relation("ModuleCreatedBy")
+  creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
+  grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
+  revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
+  entitlements          AccessEntitlement[]       @relation("EntitlementUser")
+  grantedEntitlements   AccessEntitlement[]       @relation("EntitlementGrantedBy")
+  activatedEntitlements AccessEntitlement[]       @relation("EntitlementActivatedBy")
+  revokedEntitlements   AccessEntitlement[]       @relation("EntitlementRevokedBy")
+
   @@index([roleId])
   @@map("user")
 }
@@ -110,4 +123,211 @@ model AuditEvent {
   @@index([action, occurredAt])
   @@index([occurredAt])
   @@map("audit_event")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 2 — course ownership, versioning, modules, delegation and entitlements.
+// Source: ER Diagram v4 (COURSE, COURSE_CREATOR_PERMISSION) with the corrections of the
+// role & permission update (docs/role-permission-update.md). Rules Prisma cannot express
+// (partial unique indexes, CHECK constraints, immutability and role triggers, the deferred
+// "at least one module" check) are hand-written in migration 20261205010000.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("course_status")
+}
+
+enum CourseVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("course_version_status")
+}
+
+/// COURSE_CREATOR_PERMISSION.scope_type
+enum PermissionScopeType {
+  ENTIRE_COURSE
+  SELECTED_MODULES
+
+  @@map("permission_scope_type")
+}
+
+enum EntitlementStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  REVOKED
+
+  @@map("entitlement_status")
+}
+
+/// Who/what activated an entitlement. Not a payment record; the payment module will add
+/// PAYMENT_VERIFIED (with a reference to its own PAYMENT table) when it exists.
+enum EntitlementSource {
+  ADMIN_AUTHORIZATION
+  DEVELOPMENT_FIXTURE
+
+  @@map("entitlement_source")
+}
+
+/// ER v4 COURSE with generalised ownership: owner_id replaces teacher_id (a Teacher or an
+/// Independent Course Creator); created_by_id is kept separately for audit. Both are set by
+/// the backend from the session, never from the request.
+model Course {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  ownerId     String       @map("owner_id") @db.Uuid
+  createdById String       @map("created_by_id") @db.Uuid
+  courseCode  String       @unique @map("course_code") @db.VarChar(20)
+  title       String       @db.VarChar(200)
+  description String?
+  status      CourseStatus @default(DRAFT)
+  archivedAt  DateTime?    @map("archived_at") @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner       User                      @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy   User                      @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  versions    CourseVersion[]
+  permissions CourseCreatorPermission[]
+
+  @@index([ownerId])
+  @@map("course")
+}
+
+/// Architecture V2.1: learners complete an exact, immutable, hash-identified version.
+/// UNIQUE (course_id, version_number); at most one DRAFT per course (partial index);
+/// PUBLISHED rows are frozen by a trigger (only PUBLISHED → ARCHIVED is allowed).
+model CourseVersion {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  courseId      String              @map("course_id") @db.Uuid
+  versionNumber Int                 @map("version_number")
+  title         String              @db.VarChar(200)
+  description   String?
+  status        CourseVersionStatus @default(DRAFT)
+  contentHash   String?             @map("content_hash") @db.Char(64)
+  createdById   String              @map("created_by_id") @db.Uuid
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  publishedAt   DateTime?           @map("published_at") @db.Timestamptz(6)
+
+  course      Course                    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy   User                      @relation("VersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  modules     CourseModule[]
+  permissions CourseCreatorPermission[]
+
+  @@unique([courseId, versionNumber])
+  @@unique([id, courseId])
+  @@map("course_version")
+}
+
+/// MODULE — child of COURSE_VERSION; future video lessons belong to modules.
+model CourseModule {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  courseVersionId String   @map("course_version_id") @db.Uuid
+  title           String   @db.VarChar(200)
+  description     String?
+  sequenceOrder   Int      @map("sequence_order") @db.SmallInt
+  createdById     String   @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  courseVersion     CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
+  createdBy         User                      @relation("ModuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  permissionModules CreatorPermissionModule[]
+
+  @@unique([courseVersionId, sequenceOrder])
+  @@unique([id, courseVersionId])
+  @@map("module")
+}
+
+/// ER v4 COURSE_CREATOR_PERMISSION (all original fields kept) + scope_type, the version a
+/// SELECTED_MODULES scope is pinned to, revocation details and supersedes_id (an update
+/// revokes the old row and inserts a new one, so history is never rewritten).
+/// Partial UNIQUE (course_id, creator_id) WHERE revoked_at IS NULL: one active grant.
+/// A trigger checks that course_version_id belongs to course_id (cross-course scopes).
+model CourseCreatorPermission {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  courseId         String              @map("course_id") @db.Uuid
+  creatorId        String              @map("creator_id") @db.Uuid
+  grantedById      String              @map("granted_by_id") @db.Uuid
+  canView          Boolean             @default(true) @map("can_view")
+  canEditVideos    Boolean             @default(false) @map("can_edit_videos")
+  canEditQuizzes   Boolean             @default(false) @map("can_edit_quizzes")
+  canSubmit        Boolean             @default(false) @map("can_submit")
+  scopeType        PermissionScopeType @map("scope_type")
+  courseVersionId  String?             @map("course_version_id") @db.Uuid
+  grantedAt        DateTime            @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt        DateTime?           @map("revoked_at") @db.Timestamptz(6)
+  revokedById      String?             @map("revoked_by_id") @db.Uuid
+  revocationReason String?             @map("revocation_reason")
+  supersedesId     String?             @unique @map("supersedes_id") @db.Uuid
+
+  course        Course                    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  courseVersion CourseVersion?            @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
+  creator       User                      @relation("PermissionCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  grantedBy     User                      @relation("PermissionGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  revokedBy     User?                     @relation("PermissionRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+  supersedes    CourseCreatorPermission?  @relation("PermissionSupersedes", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy  CourseCreatorPermission?  @relation("PermissionSupersedes")
+  modules       CreatorPermissionModule[]
+
+  @@unique([id, courseVersionId])
+  @@index([creatorId])
+  @@index([courseId])
+  @@map("course_creator_permission")
+}
+
+/// CREATOR_PERMISSION_MODULE — normalised SELECTED_MODULES scope. Both composite foreign keys
+/// carry course_version_id, so a module of another version (or course) cannot be attached.
+model CreatorPermissionModule {
+  permissionId    String @map("permission_id") @db.Uuid
+  moduleId        String @map("module_id") @db.Uuid
+  courseVersionId String @map("course_version_id") @db.Uuid
+
+  permission CourseCreatorPermission @relation(fields: [permissionId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  module     CourseModule            @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+
+  @@id([permissionId, moduleId])
+  @@index([moduleId])
+  @@map("creator_permission_module")
+}
+
+/// Payment-ready access entitlement (independent of any payment provider; no FK to payment
+/// tables that do not exist yet). Effective only when ACTIVE, within [valid_from, expires_at)
+/// at server time, not revoked, and the user is active with an eligible role.
+/// Partial UNIQUE (user_id) WHERE status IN (PENDING, ACTIVE): one open entitlement per user.
+model AccessEntitlement {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  grantedById       String?           @map("granted_by_id") @db.Uuid
+  source            EntitlementSource
+  canCreateCourse   Boolean           @map("can_create_course")
+  canPublishCourse  Boolean           @map("can_publish_course")
+  status            EntitlementStatus
+  validFrom         DateTime          @default(now()) @map("valid_from") @db.Timestamptz(6)
+  expiresAt         DateTime?         @map("expires_at") @db.Timestamptz(6)
+  grantedAt         DateTime          @default(now()) @map("granted_at") @db.Timestamptz(6)
+  grantReason       String?           @map("grant_reason")
+  activatedAt       DateTime?         @map("activated_at") @db.Timestamptz(6)
+  activatedById     String?           @map("activated_by_id") @db.Uuid
+  revokedAt         DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  revokedById       String?           @map("revoked_by_id") @db.Uuid
+  revocationReason  String?           @map("revocation_reason")
+  externalReference String?           @map("external_reference") @db.VarChar(100)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        User  @relation("EntitlementUser", fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy   User? @relation("EntitlementGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  activatedBy User? @relation("EntitlementActivatedBy", fields: [activatedById], references: [id], onDelete: Restrict)
+  revokedBy   User? @relation("EntitlementRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@index([userId, status])
+  @@index([status])
+  @@map("access_entitlement")
 }
