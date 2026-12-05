@@ -1,4 +1,4 @@
-import type { RoleName } from '../../users/domain/roles.js';
+import type { StoredRoleName } from '../../users/domain/roles.js';
 import type { LoginState, SessionData } from '../domain/session.js';
 
 /** Identity asserted by the provider after full OIDC validation (signature, iss, aud, nonce…). */
@@ -52,7 +52,8 @@ export interface AuthUser {
   id: string;
   email: string;
   fullName: string;
-  role: RoleName;
+  /** Database role (one per user). May be a legacy role such as REVIEWER. */
+  role: StoredRoleName;
   userType: string;
   department: string | null;
   institutionalId: string | null;

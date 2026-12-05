@@ -60,7 +60,9 @@ export function errorMessage(error: unknown): string {
       case 'SELF_ROLE_CHANGE':
         return 'You cannot change your own role. Ask another administrator.';
       case 'LAST_ADMIN':
-        return 'This is the last active administrator and cannot be demoted.';
+        return 'This is the last active administrator and cannot be demoted or deactivated.';
+      case 'SELF_DEACTIVATION':
+        return 'You cannot deactivate your own account.';
       case 'NOT_FOUND':
         return 'The user was not found.';
       case 'VALIDATION_FAILED':

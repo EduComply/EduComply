@@ -9,7 +9,7 @@ import type {
   UserDirectory,
   VerifiedIdentity,
 } from '../../auth/application/ports.js';
-import { DEFAULT_ROLE, type RoleName } from '../domain/roles.js';
+import { DEFAULT_ROLE, type StoredRoleName } from '../domain/roles.js';
 import { normaliseEmail } from './userRepository.js';
 
 export function toAuthUser(user: User & { role: Role }): AuthUser {
@@ -17,7 +17,7 @@ export function toAuthUser(user: User & { role: Role }): AuthUser {
     id: user.id,
     email: user.email,
     fullName: user.fullName,
-    role: user.role.name as RoleName,
+    role: user.role.name as StoredRoleName,
     userType: user.userType,
     department: user.department,
     institutionalId: user.institutionalId,

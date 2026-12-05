@@ -92,14 +92,14 @@ describe('PrismaUserDirectory.syncFromIdentity', () => {
         email: ids.email,
         fullName: 'Pre Provisioned',
         userType: 'STAFF',
-        roleName: 'REVIEWER',
+        roleName: 'TEACHER',
       });
       const directory = new PrismaUserDirectory(() => asClient(tx));
       const result = await directory.syncFromIdentity(identityFor(ids), ctx);
       expect(result).toMatchObject({
         ok: true,
         created: false,
-        user: { id: existing.id, role: 'REVIEWER' },
+        user: { id: existing.id, role: 'TEACHER' },
       });
     });
   });
@@ -159,16 +159,16 @@ describe('PrismaUserAdmin', () => {
       const updated = await admin.changeRole({
         actor: actorView,
         userId: target.id,
-        role: 'REVIEWER',
+        role: 'TEACHER',
         reason: 'integration test',
         ctx,
       });
-      expect(updated.role).toBe('REVIEWER');
+      expect(updated.role).toBe('TEACHER');
       const event = await tx.auditEvent.findFirst({
         where: { targetId: target.id, action: 'user.role_changed' },
       });
       expect(event).toMatchObject({ actorId: actor.id, reason: 'integration test' });
-      expect(event?.metadata).toMatchObject({ from: 'LEARNER', to: 'REVIEWER' });
+      expect(event?.metadata).toMatchObject({ from: 'LEARNER', to: 'TEACHER' });
 
       await expect(
         admin.changeRole({
@@ -199,15 +199,15 @@ describe('PrismaUserAdmin', () => {
           email: id.email,
           fullName: 'Paged',
           userType: 'STUDENT',
-          roleName: 'REVIEWER',
+          roleName: 'TEACHER',
         });
       }
       const admin = new PrismaUserAdmin(() => asClient(tx));
-      const first = await admin.list({ role: 'REVIEWER', q: 'educomply.invalid', limit: 2 });
+      const first = await admin.list({ role: 'TEACHER', q: 'educomply.invalid', limit: 2 });
       expect(first.data).toHaveLength(2);
       expect(first.page.nextCursor).toBe(first.data[1]!.id);
       const second = await admin.list({
-        role: 'REVIEWER',
+        role: 'TEACHER',
         q: 'educomply.invalid',
         limit: 2,
         cursor: first.page.nextCursor!,

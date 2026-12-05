@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/authContext';
-import { Card, DemoNotice, EmptyState, ErrorState, LoadingState, StatTile } from '@/components/ui';
+import { Card, EmptyState, ErrorState, LoadingState, StatTile } from '@/components/ui';
 import { firstName, formatDateTime } from '@/lib/format';
-import { demoAssessments, demoCourses } from '@/features/learner/demoData';
 import { describeEvent, listAuditEvents, listUsers, type AdminUser } from '../adminApi';
 import { errorMessage, useResource } from '../useResource';
 
@@ -10,19 +9,19 @@ const SHORTCUTS = [
   {
     to: '/admin/users',
     title: 'User management',
-    text: 'Search users, review accounts and change roles (audited).',
+    text: 'Search users, assign the four roles and activate or deactivate accounts (audited).',
     adminOnly: true,
   },
   {
-    to: '/admin/courses',
-    title: 'Training management',
-    text: 'Courses and training videos. Management arrives in Sprints 2–3.',
+    to: '/admin/entitlements',
+    title: 'Access entitlements',
+    text: 'Authorize or revoke course creation and publishing for Teachers and Course Creators.',
     adminOnly: true,
   },
   {
-    to: '/admin/question-banks',
-    title: 'Assessment management',
-    text: 'Question banks and pass marks. Management arrives in Sprint 2.',
+    to: '/admin/access-control',
+    title: 'Access control',
+    text: 'What each role can do, and where access is limited to own or assigned courses.',
     adminOnly: true,
   },
   {
@@ -33,7 +32,7 @@ const SHORTCUTS = [
   },
 ];
 
-/** Admin overview. Users and recent activity are live; content statistics are demo data. */
+/** Admin overview (Figma 346:39). Every figure comes from the API; nothing is simulated. */
 export function AdminDashboardPage() {
   const { state } = useAuth();
   const me = state.status === 'authenticated' ? state.user : null;
@@ -56,9 +55,9 @@ export function AdminDashboardPage() {
       : users.status === 'loading' && isAdmin
         ? '…'
         : '—';
-  const activeLearners =
+  const countRole = (role: string) =>
     users.status === 'ok' && users.data
-      ? users.data.data.filter((u) => u.isActive && u.roles.includes('LEARNER')).length
+      ? users.data.data.filter((u) => u.isActive && u.roles.some((r) => r === role)).length
       : '—';
 
   return (
@@ -66,7 +65,7 @@ export function AdminDashboardPage() {
       <section className="welcome-banner admin-banner" aria-labelledby="admin-welcome">
         <div>
           <h2 id="admin-welcome">Welcome, {me ? firstName(me.displayName) : 'administrator'}</h2>
-          <p>Manage users and oversee institutional compliance training.</p>
+          <p>Manage users, roles and access entitlements across EduComply.</p>
         </div>
         {isAdmin && (
           <Link className="btn btn-primary" to="/admin/users">
@@ -83,34 +82,18 @@ export function AdminDashboardPage() {
           hint={isAdmin ? 'From the user database' : 'Visible to administrators'}
           tone="info"
         />
+        <StatTile label="Active Teachers" value={countRole('TEACHER')} tone="info" />
+        <StatTile label="Active Course Creators" value={countRole('COURSE_CREATOR')} tone="info" />
         <StatTile
           label="Active learners"
-          value={activeLearners}
+          value={countRole('LEARNER')}
           hint="Learner role, active"
           tone="success"
         />
       </div>
-
-      <h2 className="subsection-title">Training content</h2>
-      <DemoNotice>
-        The figures below describe the sample learner-portal content, not real courses. Course,
-        video and assessment management arrive in Sprints 2–4.
-      </DemoNotice>
-      <div className="stat-grid">
-        <StatTile label="Courses (demo)" value={demoCourses.length} tone="neutral" />
-        <StatTile
-          label="Videos (demo)"
-          value={demoCourses.reduce((n, c) => n + c.lessons.length, 0)}
-          tone="neutral"
-        />
-        <StatTile label="Question banks (demo)" value={demoAssessments.length} tone="neutral" />
-        <StatTile
-          label="Open monitoring flags"
-          value="—"
-          hint="Monitoring arrives in Sprint 5"
-          tone="neutral"
-        />
-      </div>
+      {users.status === 'ok' && users.data?.page.nextCursor && (
+        <p className="muted">Counts cover the first 100 users.</p>
+      )}
 
       <div className="grid-2 admin-dashboard-grid">
         <Card title="Shortcuts">

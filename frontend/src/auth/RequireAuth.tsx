@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useAuth } from './authContext';
-import { loginUrl, type Portal, type Role } from './session';
+import { loginUrl, PORTAL_LABELS, type Portal, type Role } from './session';
 
 /**
  * Route guard. Content renders only for a valid server session (GET /me). `portal` uses the
@@ -80,7 +80,7 @@ export function RequireAuth({
     if (redirectToHome && !pathname.startsWith(user.homePath)) {
       return <Navigate to={user.homePath} replace />;
     }
-    const home = user.portals.includes('admin') ? 'admin' : 'learner';
+    const home = user.portals[0];
     return (
       <div className="gate">
         <ErrorState
@@ -88,12 +88,14 @@ export function RequireAuth({
           message={
             roles
               ? `This section requires the ${roles.join(' or ')} role.`
-              : `Your account does not have access to the ${portal} portal.`
+              : `Your account does not have access to the ${PORTAL_LABELS[portal!].toLowerCase()} portal.`
           }
           action={
-            <a className="btn btn-primary" href={user.homePath}>
-              Go to the {home} portal
-            </a>
+            home ? (
+              <a className="btn btn-primary" href={user.homePath}>
+                Go to the {PORTAL_LABELS[home].toLowerCase()} portal
+              </a>
+            ) : undefined
           }
         />
       </div>

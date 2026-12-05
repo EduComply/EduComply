@@ -14,11 +14,12 @@ import type {
 import {
   UserAdminError,
   type ChangeRoleInput,
+  type ChangeStatusInput,
   type Page,
   type UserAdminService,
   type UserListQuery,
 } from '../../src/modules/users/application/userAdmin.js';
-import type { RoleName } from '../../src/modules/users/domain/roles.js';
+import type { StoredRoleName } from '../../src/modules/users/domain/roles.js';
 
 /**
  * MOCK user store with the same rules as PrismaUserDirectory / PrismaUserAdmin
@@ -31,22 +32,36 @@ export class MemoryUsers implements UserDirectory, UserAdminService {
   audit: AuditEventView[] = [];
   failing = false;
 
-  private record(action: string, userId: string | null, ctx: RequestContext, extra = {}) {
+  /** Called on a role change, like PrismaUserAdmin's access-loss hook (Phase 2 fakes plug in). */
+  onRoleChanged: (userId: string, from: string, to: string) => void = () => undefined;
+
+  private record(
+    action: string,
+    userId: string | null,
+    ctx: RequestContext,
+    extra = {},
+    target: { id?: string; reason?: string } = {},
+  ) {
     this.audit.push({
       id: String(this.audit.length + 1),
       at: new Date().toISOString(),
       actorId: userId,
       action,
       targetType: 'user',
-      targetId: userId,
-      reason: null,
+      targetId: target.id ?? userId,
+      reason: target.reason ?? null,
       metadata: extra,
       requestId: ctx.requestId ?? null,
       ipHash: ctx.ip ? 'hashed' : null,
     });
   }
 
-  addUser(email: string, role: RoleName = 'LEARNER', isActive = true, fullName?: string): AuthUser {
+  addUser(
+    email: string,
+    role: StoredRoleName = 'LEARNER',
+    isActive = true,
+    fullName?: string,
+  ): AuthUser {
     const now = new Date();
     const user: AuthUser = {
       id: randomUUID(),
@@ -101,6 +116,7 @@ export class MemoryUsers implements UserDirectory, UserAdminService {
   async list(query: UserListQuery): Promise<Page<AuthUser>> {
     const data = [...this.users.values()]
       .filter((u) => !query.role || u.role === query.role)
+      .filter((u) => !query.status || u.isActive === (query.status === 'active'))
       .slice(0, query.limit);
     return { data, page: { nextCursor: null, limit: query.limit } };
   }
@@ -109,13 +125,51 @@ export class MemoryUsers implements UserDirectory, UserAdminService {
     return this.users.get(userId) ?? null;
   }
 
+  private activeAdmins() {
+    return [...this.users.values()].filter((u) => u.role === 'ADMIN' && u.isActive);
+  }
+
   async changeRole(input: ChangeRoleInput): Promise<AuthUser> {
     if (input.actor.id === input.userId) throw new UserAdminError('SELF_CHANGE');
     const user = this.users.get(input.userId);
     if (!user) throw new UserAdminError('NOT_FOUND');
     const from = user.role;
+    if (from === input.role) return user;
+    if (from === 'ADMIN' && user.isActive && this.activeAdmins().length <= 1) {
+      throw new UserAdminError('LAST_ADMIN');
+    }
     user.role = input.role;
-    this.record('user.role_changed', input.actor.id, input.ctx, { from, to: input.role });
+    user.updatedAt = new Date();
+    this.record(
+      'user.role_changed',
+      input.actor.id,
+      input.ctx,
+      { from, to: input.role },
+      { id: user.id, reason: input.reason },
+    );
+    this.onRoleChanged(user.id, from, input.role);
+    return user;
+  }
+
+  async changeStatus(input: ChangeStatusInput): Promise<AuthUser> {
+    if (input.actor.id === input.userId && !input.isActive) {
+      throw new UserAdminError('SELF_DEACTIVATION');
+    }
+    const user = this.users.get(input.userId);
+    if (!user) throw new UserAdminError('NOT_FOUND');
+    if (user.isActive === input.isActive) return user;
+    if (!input.isActive && user.role === 'ADMIN' && this.activeAdmins().length <= 1) {
+      throw new UserAdminError('LAST_ADMIN_DEACTIVATION');
+    }
+    user.isActive = input.isActive;
+    user.updatedAt = new Date();
+    this.record(
+      input.isActive ? 'user.activated' : 'user.deactivated',
+      input.actor.id,
+      input.ctx,
+      { from: !input.isActive, to: input.isActive },
+      { id: user.id, reason: input.reason },
+    );
     return user;
   }
 

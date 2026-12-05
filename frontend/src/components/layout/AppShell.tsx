@@ -16,8 +16,17 @@ interface AppShellProps {
   nav: NavItem[];
   /** Top-bar titles for nested pages that are not sidebar items. */
   pageTitles?: Array<{ pattern: RegExp; title: string }>;
-  /** Optional label under the logo, e.g. "Administrator". */
+  /** Optional label under the logo, e.g. "Administrator" (learner variant only). */
   badge?: string;
+  /**
+   * "learner" keeps the verified gradient sidebar of the learner Figma frames; "staff" is the
+   * white sidebar of the Admin, Teacher and Course Creator Figma portals (role chip, user card).
+   */
+  variant?: 'learner' | 'staff';
+  /** Role chip text under the logo (staff variant), e.g. "Teacher". */
+  roleLabel?: string;
+  /** Target of the top-bar Search link; hidden when the portal has no search page yet. */
+  searchPath?: string | null;
 }
 
 /**
@@ -25,7 +34,17 @@ interface AppShellProps {
  * top bar (page title, Search, Notifications, avatar). Below 960 px the sidebar becomes an
  * off-canvas drawer opened by the menu button.
  */
-export function AppShell({ basePath, portalLabel, nav, pageTitles = [], badge }: AppShellProps) {
+export function AppShell({
+  basePath,
+  portalLabel,
+  nav,
+  pageTitles = [],
+  badge,
+  variant = 'learner',
+  roleLabel,
+  searchPath = `${basePath}/training`,
+}: AppShellProps) {
+  const staff = variant === 'staff';
   const { pathname } = useLocation();
   const { state, signOut } = useAuth();
   // Open state is tied to the path it was opened on, so navigating closes it automatically.
@@ -73,7 +92,7 @@ export function AppShell({ basePath, portalLabel, nav, pageTitles = [], badge }:
   };
 
   return (
-    <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
+    <div className={`shell ${staff ? 'shell-staff' : ''} ${navOpen ? 'nav-open' : ''}`}>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
@@ -82,7 +101,8 @@ export function AppShell({ basePath, portalLabel, nav, pageTitles = [], badge }:
         <Link to={`${basePath}/dashboard`} className="sidebar-logo">
           <img src={logo} alt={config.appName} />
         </Link>
-        {badge && <p className="sidebar-badge">{badge}</p>}
+        {!staff && badge && <p className="sidebar-badge">{badge}</p>}
+        {staff && roleLabel && <p className="role-chip">{roleLabel}</p>}
         <button
           type="button"
           className="sidebar-close"
@@ -103,6 +123,17 @@ export function AppShell({ basePath, portalLabel, nav, pageTitles = [], badge }:
             ))}
           </ul>
         </nav>
+        {staff && user && (
+          <div className="sidebar-user">
+            <span className="avatar" aria-hidden="true">
+              {initials(user.displayName)}
+            </span>
+            <div>
+              <p className="sidebar-user-name">{user.displayName}</p>
+              <p className="muted">{roleLabel}</p>
+            </div>
+          </div>
+        )}
         <button
           type="button"
           className="logout-button"
@@ -135,10 +166,12 @@ export function AppShell({ basePath, portalLabel, nav, pageTitles = [], badge }:
           </button>
           <h1>{title}</h1>
           <div className="topbar-actions">
-            <Link className="topbar-link" to={`${basePath}/training`} aria-label="Search training">
-              <Icon name="search" size={16} className="label" />
-              <span className="label">Search</span>
-            </Link>
+            {searchPath && (
+              <Link className="topbar-link" to={searchPath} aria-label="Search training">
+                <Icon name="search" size={16} className="label" />
+                <span className="label">Search</span>
+              </Link>
+            )}
             <div className="notifications">
               <button
                 type="button"

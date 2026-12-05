@@ -114,8 +114,8 @@ describe('access control', () => {
       within(nav)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Dashboard', 'Monitoring', 'Reports', 'Audit Events', 'Profile']);
-    expect(screen.getByText('Reviewer')).toBeTruthy();
+    ).toEqual(['Dashboard', 'Monitoring', 'Reports', 'Activity Logs', 'Profile']);
+    expect(screen.getAllByText('Reviewer (legacy)').length).toBeGreaterThan(0);
     // Reviewers never call the ADMIN-only users API from the dashboard.
     expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/v1/users'))).toBe(false);
   });
@@ -128,25 +128,29 @@ describe('access control', () => {
 });
 
 describe('admin dashboard', () => {
-  it('shows live user figures, real recent activity, shortcuts and labelled demo stats', async () => {
+  it('shows live user and role figures, real recent activity and shortcuts (no demo data)', async () => {
     setup(ADMIN);
     renderApp('/admin/dashboard');
     expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeTruthy();
-    expect(screen.getByText('Administrator')).toBeTruthy();
+    expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(screen.getByText('Registered users').nextSibling?.textContent).toBe('2'),
     );
-    expect(screen.getByText('Courses (demo)')).toBeTruthy();
+    expect(screen.getByText('Active learners').nextSibling?.textContent).toBe('1');
+    expect(screen.queryByText('Courses (demo)')).toBeNull();
     expect(
-      screen.getAllByRole('note').some((n) => n.textContent?.includes('Demonstration data')),
-    ).toBe(true);
+      screen.queryAllByRole('note').some((n) => n.textContent?.includes('Demonstration data')),
+    ).toBe(false);
     expect(await screen.findByText('Role changed: LEARNER → REVIEWER')).toBeTruthy();
     expect(screen.getByText(/Ada Admin ·/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /User management/ }).getAttribute('href')).toBe(
       '/admin/users',
     );
-    expect(screen.getByRole('link', { name: /Training management/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Assessment management/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Access entitlements/ }).getAttribute('href')).toBe(
+      '/admin/entitlements',
+    );
+    expect(screen.getByRole('link', { name: /Access control/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Training management/ })).toBeNull();
   });
 
   it('shows an error state with retry when activity cannot load', async () => {
@@ -172,11 +176,36 @@ describe('users', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getByText('Lea Learner')).toBeTruthy();
     expect(within(table).getByText('learner1@educomply.test')).toBeTruthy();
-    expect(within(table).getByText('REVIEWER')).toBeTruthy();
+    expect(within(table).getByText('Reviewer (legacy)')).toBeTruthy();
     expect(within(table).getByText('Inactive')).toBeTruthy();
     expect(within(table).getByText('Never')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Lea Learner' }).getAttribute('href')).toBe(
       `/admin/users/${LEA.id}`,
+    );
+  });
+
+  it('offers the four roles and the legacy role as filters, plus an account status filter', async () => {
+    const fetch = setup(ADMIN);
+    renderApp('/admin/users');
+    await screen.findByRole('table');
+    const options = within(screen.getByRole('combobox', { name: 'Filter by role' }))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(options).toEqual([
+      'All roles',
+      'Admin',
+      'Teacher',
+      'Course Creator',
+      'Learner',
+      'Reviewer (legacy)',
+    ]);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by account status' }), {
+      target: { value: 'inactive' },
+    });
+    await waitFor(() =>
+      expect(fetch.mock.calls.map(([u]) => String(u))).toContain(
+        '/api/v1/users?status=inactive&limit=25',
+      ),
     );
   });
 
@@ -252,7 +281,7 @@ describe('user detail and role changes', () => {
   });
 
   it('changes a role after confirmation, sending the CSRF token and reason', async () => {
-    const patched = { ...LEA, roles: ['REVIEWER'], updatedAt: '2026-11-04T10:00:00.000Z' };
+    const patched = { ...LEA, roles: ['TEACHER'], updatedAt: '2026-11-04T10:00:00.000Z' };
     const fetch = setup(ADMIN, {
       [`/api/v1/users/${LEA.id}/roles`]: () => json(200, patched),
     });
@@ -261,19 +290,20 @@ describe('user detail and role changes', () => {
 
     const submit = screen.getByRole('button', { name: 'Change role…' });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: /REVIEWER/ }));
+    expect(screen.queryByRole('radio', { name: /Reviewer/ })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Teacher/ }));
     fireEvent.change(screen.getByLabelText(/Reason for the change/), {
-      target: { value: 'Sprint 1 reviewer' },
+      target: { value: 'Wellbeing teacher' },
     });
     fireEvent.click(submit);
 
     const dialog = screen.getByRole('alertdialog', { name: 'Confirm role change' });
-    expect(dialog.textContent).toContain('from LEARNER to REVIEWER');
+    expect(dialog.textContent).toContain('from Learner to Teacher');
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Make REVIEWER' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Make Teacher' }));
 
     expect(await screen.findByRole('status')).toBeTruthy();
-    expect(screen.getByText(/Role changed from LEARNER to REVIEWER/)).toBeTruthy();
+    expect(screen.getByText(/Role changed from Learner to Teacher/)).toBeTruthy();
     const [, init] = fetch.mock.calls.find(([, i]) => i?.method === 'PATCH')!;
     expect(init).toMatchObject({ method: 'PATCH', credentials: 'include' });
     expect(init!.headers).toMatchObject({
@@ -281,8 +311,8 @@ describe('user detail and role changes', () => {
       'Content-Type': 'application/json',
     });
     expect(JSON.parse(String(init!.body))).toEqual({
-      roles: ['REVIEWER'],
-      reason: 'Sprint 1 reviewer',
+      roles: ['TEACHER'],
+      reason: 'Wellbeing teacher',
     });
   });
 
@@ -290,7 +320,7 @@ describe('user detail and role changes', () => {
     const fetch = setup(ADMIN);
     renderApp(`/admin/users/${LEA.id}`);
     await screen.findByText('Lea Learner');
-    fireEvent.click(screen.getByRole('radio', { name: /ADMIN/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Admin/ }));
     fireEvent.change(screen.getByLabelText(/Reason for the change/), {
       target: { value: 'Needs admin' },
     });
@@ -314,16 +344,18 @@ describe('user detail and role changes', () => {
       });
       renderApp(`/admin/users/${LEA.id}`);
       await screen.findByText('Lea Learner');
-      fireEvent.click(screen.getByRole('radio', { name: /REVIEWER/ }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Course Creator/ }));
       fireEvent.change(screen.getByLabelText(/Reason for the change/), {
         target: { value: 'Valid reason' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Change role…' }));
       fireEvent.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make REVIEWER' }),
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Make Course Creator',
+        }),
       );
       expect((await screen.findByRole('alert')).textContent).toContain(message);
-      expect(screen.getByText('(current)').closest('label')?.textContent).toContain('LEARNER');
+      expect(screen.getByText('(current)').closest('label')?.textContent).toContain('Learner');
     },
   );
 
@@ -333,6 +365,46 @@ describe('user detail and role changes', () => {
     renderApp(`/admin/users/${ADMIN.id}`);
     expect(await screen.findByText(/You cannot change your own role/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Change role…' })).toBeNull();
+  });
+
+  it('a legacy REVIEWER account is flagged and can be moved to one of the four roles', async () => {
+    setup(ADMIN, { [`/api/v1/users/${BO.id}`]: () => json(200, BO) });
+    renderApp(`/admin/users/${BO.id}`);
+    expect(await screen.findByText(/holds the legacy REVIEWER role/)).toBeTruthy();
+    expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual([
+      'ADMIN',
+      'TEACHER',
+      'COURSE_CREATOR',
+      'LEARNER',
+    ]);
+  });
+
+  it('deactivates an account after confirmation with a reason (CSRF, audited)', async () => {
+    const fetch = setup(ADMIN, {
+      [`/api/v1/users/${LEA.id}/status`]: () => json(200, { ...LEA, isActive: false }),
+    });
+    renderApp(`/admin/users/${LEA.id}`);
+    await screen.findByText('Lea Learner');
+    const submit = screen.getByRole('button', { name: 'Deactivate account…' });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/^Reason \(required/), {
+      target: { value: 'Left the course' },
+    });
+    fireEvent.click(submit);
+    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate account' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+    expect(await screen.findByText(/Account deactivated/)).toBeTruthy();
+    const [, init] = fetch.mock.calls.find(([u]) => String(u).endsWith('/status'))!;
+    expect(init!.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-token-123' });
+    expect(JSON.parse(String(init!.body))).toEqual({ isActive: false, reason: 'Left the course' });
+  });
+
+  it('administrators cannot deactivate themselves', async () => {
+    const SELF = user({ id: ADMIN.id, displayName: 'Ada Admin', roles: ['ADMIN'] });
+    setup(ADMIN, { [`/api/v1/users/${ADMIN.id}`]: () => json(200, SELF) });
+    renderApp(`/admin/users/${ADMIN.id}`);
+    expect(await screen.findByText('You cannot deactivate your own account.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Deactivate account…' })).toBeNull();
   });
 
   it('shows not found for an unknown user', async () => {
@@ -357,19 +429,19 @@ describe('admin shell', () => {
     ).toEqual([
       'Dashboard',
       'User Management',
+      'Access Entitlements',
+      'Access Control',
       'Learner Management',
-      'Courses',
-      'Videos',
-      'Question Banks',
       'Monitoring',
       'Certificates',
+      'Payments',
       'Reports',
-      'Audit Events',
+      'Activity Logs',
       'Profile',
     ]);
-    fireEvent.click(within(nav).getByRole('link', { name: 'Courses' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Courses' })).toBeTruthy();
-    expect(within(nav).getByRole('link', { name: 'Courses' }).getAttribute('aria-current')).toBe(
+    fireEvent.click(within(nav).getByRole('link', { name: 'Monitoring' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Monitoring' })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe(
       'page',
     );
   });
@@ -505,24 +577,14 @@ describe('audit events', () => {
 });
 
 describe('later-sprint modules are clearly unavailable (no fabricated data)', () => {
-  it.each([
-    ['/admin/courses', 'Courses', 'New course'],
-    ['/admin/question-banks', 'Question Banks', 'New question bank'],
-  ])('%s shows disabled create actions and a sprint note', async (path, title, action) => {
-    setup(ADMIN);
-    renderApp(path);
-    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy();
-    expect((screen.getByRole('button', { name: action }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Available in Sprint 2.')).toBeTruthy();
-  });
-
-  it('videos page has a disabled upload and storage information', async () => {
-    setup(ADMIN);
-    renderApp('/admin/videos');
-    expect(await screen.findByText('Uploads are not available yet.')).toBeTruthy();
-    expect((screen.getByLabelText('Choose file') as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/private Amazon S3 bucket/)).toBeTruthy();
-  });
+  it.each(['/admin/courses', '/admin/videos', '/admin/question-banks'])(
+    '%s is not part of the Admin portal (Admins do not author courses)',
+    async (path) => {
+      setup(ADMIN);
+      renderApp(path);
+      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    },
+  );
 
   it.each([
     ['/admin/monitoring', 'No monitoring flags'],

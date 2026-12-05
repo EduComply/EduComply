@@ -18,6 +18,24 @@ const ADMIN: Me = {
   portals: ['admin'],
   homePath: '/admin/dashboard',
 };
+const TEACHER: Me = {
+  ...ME,
+  id: 'teacher-0001',
+  displayName: 'Anjali Weerasinghe',
+  email: 'anjali@uni.test',
+  roles: ['TEACHER'],
+  portals: ['teacher'],
+  homePath: '/teacher/dashboard',
+};
+const CREATOR: Me = {
+  ...ME,
+  id: 'creator-0001',
+  displayName: 'Ravindu Senanayake',
+  email: 'ravindu@uni.test',
+  roles: ['COURSE_CREATOR'],
+  portals: ['creator'],
+  homePath: '/creator/dashboard',
+};
 const emptyPage = { data: [], page: { nextCursor: null, limit: 25 } };
 const navLabels = (name: string) =>
   within(screen.getByRole('navigation', { name }))
@@ -62,6 +80,8 @@ describe('sign-in entry point', () => {
   it.each([
     ['administrator', ADMIN, '/admin/dashboard'],
     ['learner', ME, '/learner/dashboard'],
+    ['teacher', TEACHER, '/teacher/dashboard'],
+    ['course creator', CREATOR, '/creator/dashboard'],
     [
       'reviewer',
       { ...ADMIN, roles: ['REVIEWER'], portals: ['admin'], homePath: '/admin/dashboard' } as Me,
@@ -93,11 +113,11 @@ describe('portal separation', () => {
       expect.arrayContaining([
         'Dashboard',
         'User Management',
+        'Access Entitlements',
         'Learner Management',
-        'Courses',
         'Monitoring',
         'Reports',
-        'Audit Events',
+        'Activity Logs',
         'Profile',
       ]),
     );
@@ -134,6 +154,86 @@ describe('portal separation', () => {
     }
     // No admin API is called for a learner.
     expect(fetch.mock.calls.some(([u]) => !String(u).startsWith('/api/v1/me'))).toBe(false);
+  });
+
+  it.each([
+    [TEACHER, 'Teacher portal', '/teacher/dashboard'],
+    [CREATOR, 'Course Creator portal', '/creator/dashboard'],
+  ])('%s sees only their own portal navigation', async (me, nav, home) => {
+    mockFetch({ '/api/v1/me': () => json(200, me) });
+    renderApp(home);
+    await screen.findByRole('navigation', { name: nav });
+    for (const other of [
+      'Admin portal',
+      'Learner portal',
+      'Teacher portal',
+      'Course Creator portal',
+    ]) {
+      if (other !== nav) expect(screen.queryByRole('navigation', { name: other })).toBeNull();
+    }
+  });
+
+  it('Teacher and Course Creator navigation follows the Figma sidebars', async () => {
+    mockFetch({ '/api/v1/me': () => json(200, TEACHER) });
+    renderApp('/teacher/dashboard');
+    await screen.findByRole('navigation', { name: 'Teacher portal' });
+    expect(navLabels('Teacher portal')).toEqual([
+      'Dashboard',
+      'My Courses',
+      'Course Creators',
+      'Learner Assignments',
+      'Learner Progress',
+      'Assessments & Results',
+      'My Profile',
+    ]);
+    cleanup();
+    mockFetch({ '/api/v1/me': () => json(200, CREATOR) });
+    renderApp('/creator/dashboard');
+    await screen.findByRole('navigation', { name: 'Course Creator portal' });
+    expect(navLabels('Course Creator portal')).toEqual([
+      'Dashboard',
+      'My Assigned Courses',
+      'My Own Courses',
+      'My Submissions',
+      'My Profile',
+    ]);
+  });
+
+  it.each([
+    [ME, ['/teacher/dashboard', '/creator/dashboard'], '/learner/dashboard', 'Learner portal'],
+    [TEACHER, ['/creator/assigned', '/learner/training'], '/teacher/dashboard', 'Teacher portal'],
+    [
+      CREATOR,
+      ['/teacher/courses', '/learner/dashboard'],
+      '/creator/dashboard',
+      'Course Creator portal',
+    ],
+  ])(
+    'a signed-in user opening another role’s portal is sent to their own (%#)',
+    async (me, paths, _home, nav) => {
+      mockFetch({ '/api/v1/me': () => json(200, me) });
+      for (const path of paths) {
+        cleanup();
+        renderApp(path);
+        expect(await screen.findByRole('navigation', { name: nav })).toBeTruthy();
+      }
+    },
+  );
+
+  it('Teachers, Course Creators and Learners are denied the Admin portal', async () => {
+    for (const [me, label] of [
+      [TEACHER, 'teacher'],
+      [CREATOR, 'course creator'],
+      [ME, 'learner'],
+    ] as const) {
+      cleanup();
+      mockFetch({ '/api/v1/me': () => json(200, me) });
+      renderApp('/admin/users');
+      expect(
+        await screen.findByRole('heading', { name: "You don't have access to this area" }),
+      ).toBeTruthy();
+      expect(screen.getByRole('link', { name: `Go to the ${label} portal` })).toBeTruthy();
+    }
   });
 
   it('the guard follows the server-reported portals, not the role list alone', async () => {
@@ -173,7 +273,7 @@ describe('audit events page', () => {
         }),
     });
     renderApp('/admin/audit');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Audit Events' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Activity Logs' })).toBeTruthy();
     expect(await screen.findByRole('cell', { name: 'Signed in' })).toBeTruthy();
     const select = screen.getByLabelText('Filter by action');
     fireEvent.change(select, { target: { value: 'user.role_changed' } });

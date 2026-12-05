@@ -1,7 +1,8 @@
 import type { PrismaClient } from '../../../generated/prisma/client.js';
 import { AuditAction } from '../../audit/domain/auditActions.js';
 import { recordAuditEvent } from '../../audit/infrastructure/auditRepository.js';
-import type { RoleName } from '../domain/roles.js';
+import type { RoleName, StoredRoleName } from '../domain/roles.js';
+import { lockActiveAdmins, type AccessLossHandler } from './prismaUserAdmin.js';
 import {
   countIdentities,
   findUserByEmail,
@@ -12,7 +13,11 @@ import {
 export class GrantRoleError extends Error {
   constructor(
     public readonly reasonCode:
-      'USER_NOT_FOUND' | 'NO_VERIFIED_IDENTITY' | 'INACTIVE_USER' | 'REASON_REQUIRED',
+      | 'USER_NOT_FOUND'
+      | 'NO_VERIFIED_IDENTITY'
+      | 'INACTIVE_USER'
+      | 'REASON_REQUIRED'
+      | 'LAST_ADMIN',
     message: string,
   ) {
     super(message);
@@ -32,7 +37,7 @@ export interface GrantRoleInput {
 
 export interface GrantRoleResult {
   user: UserWithRole;
-  previousRole: RoleName;
+  previousRole: StoredRoleName;
   changed: boolean;
 }
 
@@ -44,6 +49,7 @@ export interface GrantRoleResult {
 export async function grantRole(
   prisma: PrismaClient,
   input: GrantRoleInput,
+  onAccessLost: AccessLossHandler = async () => undefined,
 ): Promise<GrantRoleResult> {
   const reason = input.reason.trim();
   if (reason.length < 5) {
@@ -51,6 +57,7 @@ export async function grantRole(
   }
 
   return prisma.$transaction(async (tx) => {
+    const admins = await lockActiveAdmins(tx);
     const user = await findUserByEmail(tx, input.email);
     if (!user) throw new GrantRoleError('USER_NOT_FOUND', 'No user with that email exists.');
     if (!user.isActive) throw new GrantRoleError('INACTIVE_USER', 'The user account is inactive.');
@@ -61,8 +68,11 @@ export async function grantRole(
       );
     }
 
-    const previousRole = user.role.name as RoleName;
+    const previousRole = user.role.name as StoredRoleName;
     if (previousRole === input.roleName) return { user, previousRole, changed: false };
+    if (previousRole === 'ADMIN' && admins.length <= 1) {
+      throw new GrantRoleError('LAST_ADMIN', 'The last active administrator cannot be demoted.');
+    }
 
     const updated = await setUserRole(tx, user.id, input.roleName);
     await recordAuditEvent(tx, {
@@ -72,6 +82,14 @@ export async function grantRole(
       targetId: user.id,
       reason,
       metadata: { from: previousRole, to: input.roleName, operator: input.operator },
+    });
+    await onAccessLost(tx, {
+      userId: user.id,
+      actorId: input.actorId ?? null,
+      kind: 'ROLE_CHANGED',
+      fromRole: previousRole,
+      toRole: input.roleName,
+      reason,
     });
     return { user: updated, previousRole, changed: true };
   });

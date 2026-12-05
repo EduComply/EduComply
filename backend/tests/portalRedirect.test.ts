@@ -10,20 +10,31 @@ import {
   portalsFor,
   postLoginPath,
 } from '../src/modules/auth/domain/portal.js';
-import type { RoleName } from '../src/modules/users/domain/roles.js';
+import type { StoredRoleName } from '../src/modules/users/domain/roles.js';
 import { buildAuthApp, cookiesFrom, PORTAL } from './support/authHarness.js';
 
 describe('portal policy', () => {
-  it('lands ADMIN and REVIEWER in the admin portal and LEARNER in the learner portal', () => {
+  it('lands each of the four roles (and legacy REVIEWER) in its own portal', () => {
     expect(homePathFor(['ADMIN'])).toBe('/admin/dashboard');
-    expect(homePathFor(['REVIEWER'])).toBe('/admin/dashboard');
+    expect(homePathFor(['TEACHER'])).toBe('/teacher/dashboard');
+    expect(homePathFor(['COURSE_CREATOR'])).toBe('/creator/dashboard');
     expect(homePathFor(['LEARNER'])).toBe('/learner/dashboard');
+    expect(homePathFor(['REVIEWER'])).toBe('/admin/dashboard');
     expect(homePathFor([])).toBe('/');
   });
 
-  it('applies the documented priority ADMIN > REVIEWER > LEARNER for several roles', () => {
+  it('gives every role exactly one portal and never another role’s portal', () => {
+    expect(portalsFor(['ADMIN'])).toEqual(['admin']);
+    expect(portalsFor(['TEACHER'])).toEqual(['teacher']);
+    expect(portalsFor(['COURSE_CREATOR'])).toEqual(['creator']);
+    expect(portalsFor(['LEARNER'])).toEqual(['learner']);
+    expect(portalsFor(['UNKNOWN'])).toEqual([]);
+  });
+
+  it('applies the documented priority ADMIN > TEACHER > COURSE_CREATOR > REVIEWER > LEARNER', () => {
     expect(homePathFor(['LEARNER', 'ADMIN'])).toBe('/admin/dashboard');
-    expect(homePathFor(['LEARNER', 'REVIEWER'])).toBe('/admin/dashboard');
+    expect(homePathFor(['LEARNER', 'TEACHER'])).toBe('/teacher/dashboard');
+    expect(homePathFor(['COURSE_CREATOR', 'REVIEWER'])).toBe('/creator/dashboard');
     expect(portalsFor(['LEARNER', 'REVIEWER'])).toEqual(['admin', 'learner']);
   });
 
@@ -32,6 +43,9 @@ describe('portal policy', () => {
     expect(portalOfPath('/admin/users?q=a')).toBe('admin');
     expect(portalOfPath('/administrator')).toBeNull();
     expect(portalOfPath('/learner/training#x')).toBe('learner');
+    expect(portalOfPath('/teacher/courses')).toBe('teacher');
+    expect(portalOfPath('/creator')).toBe('creator');
+    expect(portalOfPath('/creatorx')).toBeNull();
     expect(portalOfPath('/')).toBeNull();
   });
 
@@ -41,6 +55,9 @@ describe('portal policy', () => {
     expect(postLoginPath('/', ['ADMIN'])).toBe('/admin/dashboard');
     expect(postLoginPath('/learner', ['ADMIN'])).toBe('/admin/dashboard');
     expect(postLoginPath('/admin/users', ['LEARNER'])).toBe('/learner/dashboard');
+    expect(postLoginPath('/teacher/courses', ['TEACHER'])).toBe('/teacher/courses');
+    expect(postLoginPath('/teacher/courses', ['COURSE_CREATOR'])).toBe('/creator/dashboard');
+    expect(postLoginPath('/creator/assigned', ['TEACHER'])).toBe('/teacher/dashboard');
   });
 });
 
@@ -67,7 +84,7 @@ async function signIn(
   return { location: res.headers.location, session: cookiesFrom(res).ec_session!.value };
 }
 
-const person = (role: RoleName) => ({
+const person = (role: StoredRoleName) => ({
   subject: `sub-${role.toLowerCase()}`,
   email: `${role.toLowerCase()}@uni.test`,
   name: `Test ${role}`,
@@ -78,6 +95,11 @@ describe('role-based redirect after the OIDC callback', () => {
     ['LEARNER', undefined, '/learner/dashboard'],
     ['ADMIN', undefined, '/admin/dashboard'],
     ['REVIEWER', undefined, '/admin/dashboard'],
+    ['TEACHER', undefined, '/teacher/dashboard'],
+    ['COURSE_CREATOR', undefined, '/creator/dashboard'],
+    ['TEACHER', '/admin/users', '/teacher/dashboard'],
+    ['COURSE_CREATOR', '/creator/courses', '/creator/courses'],
+    ['LEARNER', '/teacher/dashboard', '/learner/dashboard'],
     ['ADMIN', '/learner', '/admin/dashboard'],
     ['ADMIN', '/admin/users', '/admin/users'],
     ['LEARNER', '/admin/users', '/learner/dashboard'],

@@ -7,7 +7,7 @@ import {
   RedisLoginStateRepository,
   RedisSessionRepository,
 } from '../../src/modules/auth/infrastructure/redisSessionRepositories.js';
-import type { RoleName } from '../../src/modules/users/domain/roles.js';
+import type { StoredRoleName } from '../../src/modules/users/domain/roles.js';
 import { MemoryRateLimitStore, type RateLimitStore } from '../../src/shared/http/rateLimit.js';
 import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
@@ -70,7 +70,7 @@ export interface LoggedIn {
 /** Runs the full browser flow: /auth/login → (fake IdP) → /auth/oidc/callback. */
 export async function login(
   ctx: ReturnType<typeof buildAuthApp>,
-  login: FakeLogin & { role?: RoleName },
+  login: FakeLogin & { role?: StoredRoleName },
   returnTo = '/learner',
 ): Promise<LoggedIn> {
   const start = await request(ctx.app).get('/api/v1/auth/login').query({ returnTo });

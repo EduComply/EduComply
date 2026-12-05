@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import type { Role } from '@/auth/session';
+import { ROLE_LABELS, type Role } from '@/auth/session';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { formatDateTime } from '@/lib/format';
-import { listUsers, ROLES, type AdminUser } from '../adminApi';
+import { FILTER_ROLES, listUsers, type AccountStatusFilter, type AdminUser } from '../adminApi';
 import { AccountStatus, RoleBadge } from '../components';
 import { errorMessage, useResource } from '../useResource';
 
@@ -20,14 +20,16 @@ export function UserTable({ fixedRole, columns, emptyTitle }: UserTableProps) {
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | ''>(fixedRole ?? '');
+  const [status, setStatus] = useState<AccountStatusFilter | ''>('');
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
 
-  const users = useResource(`users|${query}|${role}|${cursor ?? ''}`, (signal) =>
+  const users = useResource(`users|${query}|${role}|${status}|${cursor ?? ''}`, (signal) =>
     listUsers(
       {
         ...(query ? { q: query } : {}),
         ...(role ? { role } : {}),
+        ...(status ? { status } : {}),
         limit: 25,
         ...(cursor ? { cursor } : {}),
       },
@@ -74,14 +76,30 @@ export function UserTable({ fixedRole, columns, emptyTitle }: UserTableProps) {
               }}
             >
               <option value="">All roles</option>
-              {ROLES.map((r) => (
+              {FILTER_ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {r.charAt(0) + r.slice(1).toLowerCase()}
+                  {ROLE_LABELS[r]}
                 </option>
               ))}
             </select>
           </>
         )}
+        <label htmlFor="user-status" className="sr-only">
+          Filter by account status
+        </label>
+        <select
+          id="user-status"
+          className="select"
+          value={status}
+          onChange={(e) => {
+            setCursors([]);
+            setStatus(e.target.value as AccountStatusFilter | '');
+          }}
+        >
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
         <button type="submit" className="btn btn-primary">
           Search
         </button>
@@ -207,7 +225,8 @@ export function UsersPage() {
         <div>
           <h2 className="page-title">All users</h2>
           <p className="muted page-description">
-            Everyone who has signed in to EduComply. Roles are changed on the user’s page and every
+            Everyone who has signed in to EduComply: Admins, Teachers, Course Creators and Learners.
+            Roles, account status and access entitlements are changed on the user’s page, and every
             change is audited.
           </p>
         </div>

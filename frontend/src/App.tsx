@@ -4,14 +4,7 @@ import { RequireAuth } from '@/auth/RequireAuth';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminLayout } from '@/features/admin/AdminLayout';
 import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
-import {
-  CertificatesPage,
-  CoursesPage,
-  MonitoringPage,
-  QuestionBanksPage,
-  ReportsPage,
-  VideosPage,
-} from '@/features/admin/pages/ContentPages';
+import { CertificatesPage, MonitoringPage, ReportsPage } from '@/features/admin/pages/ContentPages';
 import { AuditEventsPage } from '@/features/admin/pages/AuditEventsPage';
 import { LearnersPage } from '@/features/admin/pages/LearnersPage';
 import { UserDetailPage } from '@/features/admin/pages/UserDetailPage';
@@ -26,11 +19,21 @@ import { QuizPage } from '@/features/learner/pages/QuizPage';
 import { ResultPage } from '@/features/learner/pages/ResultPage';
 import { SettingsPage } from '@/features/learner/pages/SettingsPage';
 import { TrainingPage } from '@/features/learner/pages/TrainingPage';
+import { CreatorLayout } from '@/features/creator/CreatorLayout';
+import { CreatorDashboardPage } from '@/features/creator/pages/CreatorDashboardPage';
+import { MySubmissionsPage } from '@/features/creator/pages/CreatorFuturePages';
+import { TeacherLayout } from '@/features/teacher/TeacherLayout';
+import { TeacherDashboardPage } from '@/features/teacher/pages/TeacherDashboardPage';
+import {
+  AssessmentResultsPage,
+  LearnerAssignmentsPage,
+  LearnerProgressPage,
+} from '@/features/teacher/pages/TeacherFuturePages';
 import { learnerNav, learnerPageTitles } from '@/navigation';
 import { LandingPage } from '@/pages/LandingPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
-/** ADMIN-only page inside the admin portal (REVIEWERs see the access-denied screen). */
+/** ADMIN-only page inside the admin portal (legacy REVIEWERs see the access-denied screen). */
 const adminOnly = (page: ReactElement) => <RequireAuth roles={['ADMIN']}>{page}</RequireAuth>;
 
 export function App() {
@@ -67,7 +70,41 @@ export function App() {
         <Route path="*" element={<NotFoundPage embedded />} />
       </Route>
 
-      {/* Admin portal — learner design system; ADMIN and REVIEWER only (API enforces the same) */}
+      {/* Teacher portal — Figma 314:2. TEACHER only; other signed-in users go to their portal. */}
+      <Route
+        path="/teacher"
+        element={
+          <RequireAuth portal="teacher" redirectToHome>
+            <TeacherLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<TeacherDashboardPage />} />
+        <Route path="assignments" element={<LearnerAssignmentsPage />} />
+        <Route path="progress" element={<LearnerProgressPage />} />
+        <Route path="assessments" element={<AssessmentResultsPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="*" element={<NotFoundPage embedded />} />
+      </Route>
+
+      {/* Course Creator portal — Figma 355:3. COURSE_CREATOR only. */}
+      <Route
+        path="/creator"
+        element={
+          <RequireAuth portal="creator" redirectToHome>
+            <CreatorLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<CreatorDashboardPage />} />
+        <Route path="submissions" element={<MySubmissionsPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="*" element={<NotFoundPage embedded />} />
+      </Route>
+
+      {/* Admin portal — Figma 343:3; ADMIN (and legacy REVIEWER read-only). API enforces the same. */}
       <Route
         path="/admin"
         element={
@@ -81,9 +118,6 @@ export function App() {
         <Route path="users" element={adminOnly(<UsersPage />)} />
         <Route path="users/:userId" element={adminOnly(<UserDetailPage />)} />
         <Route path="learners" element={adminOnly(<LearnersPage />)} />
-        <Route path="courses" element={adminOnly(<CoursesPage />)} />
-        <Route path="videos" element={adminOnly(<VideosPage />)} />
-        <Route path="question-banks" element={adminOnly(<QuestionBanksPage />)} />
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="certificates" element={adminOnly(<CertificatesPage />)} />
         <Route path="reports" element={<ReportsPage />} />

@@ -7,7 +7,7 @@ import {
 } from '../../../shared/http/rateLimit.js';
 import { errorCode } from '../../../shared/infrastructure/dependency.js';
 import { logger } from '../../../shared/logger.js';
-import type { RoleName } from '../../users/domain/roles.js';
+import type { StoredRoleName } from '../../users/domain/roles.js';
 import {
   tokensMatch,
   type AuthenticatedSession,
@@ -27,7 +27,7 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export interface AuthGuards {
   /** Session required; CSRF token required for state-changing methods; per-user rate limit. */
   authenticated: RequestHandler[];
-  requireRole(...roles: RoleName[]): RequestHandler;
+  requireRole(...roles: StoredRoleName[]): RequestHandler;
 }
 
 export function createAuthGuards(
@@ -81,7 +81,7 @@ export function createAuthGuards(
   });
 
   const requireRole =
-    (...roles: RoleName[]): RequestHandler =>
+    (...roles: StoredRoleName[]): RequestHandler =>
     (req, _res, next) => {
       const user = req.auth?.user;
       if (!user) {

@@ -53,9 +53,12 @@ describe('connectivity', () => {
 });
 
 describe('roles', () => {
-  it('has exactly the LEARNER, ADMIN and REVIEWER roles', async () => {
-    const names = (await listRoles(getPrisma())).map((r) => r.name).sort();
-    expect(names).toEqual([...ROLE_NAMES].sort());
+  it('has the four primary roles (plus, on older databases, only the legacy REVIEWER row)', async () => {
+    const names = (await listRoles(getPrisma())).map((r) => r.name);
+    expect(names).toEqual(expect.arrayContaining([...ROLE_NAMES]));
+    expect(names.filter((n) => !(ROLE_NAMES as readonly string[]).includes(n))).toEqual(
+      names.includes('REVIEWER') ? ['REVIEWER'] : [],
+    );
   });
 
   it('retrieves a role by name', async () => {
@@ -70,8 +73,8 @@ describe('roles', () => {
       expect(first.created).toEqual([]);
       expect(second.created).toEqual([]);
       expect(second.updated).toEqual([]);
-      expect(second.unchanged.sort()).toEqual([...ROLE_NAMES].sort());
-      expect(await tx.role.count({ where: { name: { in: [...ROLE_NAMES] } } })).toBe(3);
+      expect(second.unchanged).toEqual(expect.arrayContaining([...ROLE_NAMES]));
+      expect(await tx.role.count({ where: { name: { in: [...ROLE_NAMES] } } })).toBe(4);
     });
   });
 });

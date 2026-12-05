@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import type { Role } from '@/auth/session';
+import { ROLE_LABELS, type Role } from '@/auth/session';
 import { Icon } from '@/components/icons';
 
 export function RoleBadge({ role }: { role: Role }) {
-  return <span className={`pill role-${role.toLowerCase()}`}>{role}</span>;
+  return <span className={`pill role-${role.toLowerCase()}`}>{ROLE_LABELS[role]}</span>;
 }
 
 export function AccountStatus({ active }: { active: boolean }) {

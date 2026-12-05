@@ -35,7 +35,8 @@ enum AuthProtocol {
   @@map("auth_protocol")
 }
 
-/// ER: ROLE. Seeded values: LEARNER, ADMIN, REVIEWER (API Design §4).
+/// ER: ROLE. Primary roles: ADMIN, TEACHER, COURSE_CREATOR, LEARNER (ER v4 "single source of
+/// truth"). REVIEWER is kept as a legacy Sprint 1 row (never deleted, no longer assignable).
 model Role {
   id          Int     @id @default(autoincrement()) @db.SmallInt
   name        String  @unique @db.VarChar(30)
@@ -47,6 +48,7 @@ model Role {
 }
 
 /// ER: USER. One role per user ("assigned to": ROLE 1 — USER 0..N).
+/// user_type (STUDENT / STAFF) is institutional affiliation, never an authorization role.
 model User {
   id              String    @id @default(uuid(7)) @db.Uuid
   roleId          Int       @map("role_id") @db.SmallInt

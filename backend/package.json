@@ -23,6 +23,7 @@
     "db:seed": "npm run db:generate && prisma db seed",
     "db:inspect": "tsx scripts/db-inspect.ts",
     "db:grant-role": "npm run db:generate && tsx scripts/grant-role.ts",
+    "db:legacy-roles": "tsx scripts/legacy-roles.ts",
     "db:studio": "prisma studio",
     "auth:init-env": "tsx scripts/init-auth-env.ts",
     "kc:user": "tsx scripts/keycloak-user.ts"

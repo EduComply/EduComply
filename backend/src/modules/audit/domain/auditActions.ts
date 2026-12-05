@@ -2,6 +2,8 @@
 export const AuditAction = {
   UserCreated: 'user.created',
   UserRoleChanged: 'user.role_changed',
+  UserActivated: 'user.activated',
+  UserDeactivated: 'user.deactivated',
   IdentityLinked: 'identity.linked',
   AuthLogin: 'auth.login',
   AuthLoginDenied: 'auth.login_denied',

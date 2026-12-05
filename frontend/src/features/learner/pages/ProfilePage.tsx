@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ROLE_LABELS } from '@/auth/session';
 import { Card } from '@/components/ui';
 import { formatDateTime, initials } from '@/lib/format';
 import avatarCircle from '@/assets/figma/avatar-circle.svg';
@@ -16,21 +17,24 @@ function Detail({ label, value }: { label: string; value: ReactNode | null | und
   );
 }
 
-/** Figma frame 1:9 "EduComply / Profile" — real data from GET /api/v1/me. */
+/**
+ * Figma frame 1:9 "EduComply / Profile" — real data from GET /api/v1/me. Shared by all four
+ * portals ("My Profile" in the Teacher and Course Creator Figma files).
+ */
 export function ProfilePage() {
   const user = useUser();
   const userType = user.userType.charAt(0) + user.userType.slice(1).toLowerCase();
 
   return (
     <div className="profile-layout">
-      <Card className="profile-card" title="Learner profile">
+      <Card className="profile-card" title={`${ROLE_LABELS[user.roles[0] ?? 'LEARNER']} profile`}>
         <div className="avatar-large" aria-hidden="true">
           <img src={avatarCircle} alt="" width={110} height={110} />
           <span>{initials(user.displayName)}</span>
         </div>
         <p className="profile-name">{user.displayName}</p>
         <p className="profile-email">{user.email}</p>
-        <p className="badge badge-neutral">{user.roles.join(', ')}</p>
+        <p className="badge badge-neutral">{user.roles.map((r) => ROLE_LABELS[r]).join(', ')}</p>
       </Card>
 
       <Card
