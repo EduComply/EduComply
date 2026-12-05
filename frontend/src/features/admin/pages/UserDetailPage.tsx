@@ -16,6 +16,7 @@ import {
   type AdminUser,
 } from '../adminApi';
 import { AccountStatus, ConfirmDialog, RoleBadge } from '../components';
+import { EntitlementPanel } from '../EntitlementPanel';
 import { errorMessage, useResource } from '../useResource';
 import { ApiError } from '@/lib/api';
 
@@ -384,6 +385,10 @@ export function UserDetailPage() {
 
           <Card title="Account status">
             <AccountStatusForm user={u} onChanged={setUpdated} />
+          </Card>
+
+          <Card title="Course creation access">
+            <EntitlementPanel key={`${u.id}|${u.roles[0]}|${u.isActive}`} user={u} />
           </Card>
 
           <Card title="Recent account activity">

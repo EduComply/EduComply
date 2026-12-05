@@ -4,7 +4,6 @@ import { useAuth } from '@/auth/authContext';
 import { ROLE_LABELS } from '@/auth/session';
 import { Card } from '@/components/ui';
 import { FutureFeature } from '@/features/admin/components';
-import { firstName } from '@/lib/format';
 
 export interface PortalShortcut {
   to: string;
@@ -35,9 +34,9 @@ export function PortalWelcome({
             {me.displayName} · {ROLE_LABELS[me.roles[0] ?? 'LEARNER']}
           </p>
         )}
+        {/* Figma: "Welcome back, Teacher!" — the role, not a (possibly titled) first name. */}
         <h2 id="portal-welcome">
-          {greeting}
-          {me ? `, ${firstName(me.displayName)}` : ''}
+          {greeting}, {me ? ROLE_LABELS[me.roles[0] ?? 'LEARNER'] : 'there'}!
         </h2>
         <p>{description}</p>
       </div>

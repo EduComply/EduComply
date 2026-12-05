@@ -90,6 +90,8 @@
   --ec-staff-border: #e5ebf2;
   --ec-staff-canvas: #f7f9fc;
   --ec-staff-danger: #dc2626; /* Log out */
+  --ec-staff-logo-bg: #173b78; /* Logo Tile */
+  --ec-staff-icon-bg: #e6eef7; /* stat card icon square */
   --ec-staff-avatar-bg: #ccfbf1;
   --ec-staff-avatar-text: #0f766e;
 

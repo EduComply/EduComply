@@ -57,6 +57,7 @@ export const adminNav: AdminNavItem[] = [
 export const adminPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/admin\/users\/[^/]+$/, title: 'User details' },
   { pattern: /^\/admin\/profile$/, title: 'Administrator profile' },
+  { pattern: /^\/admin\/access-control$/, title: 'Access Control' },
 ];
 
 /** Teacher portal — Figma "EduComply — Teacher Portal" (314:2) sidebar order. */
@@ -71,7 +72,6 @@ export const teacherNav: NavItem[] = [
 ];
 
 export const teacherPageTitles: Array<{ pattern: RegExp; title: string }> = [
-  { pattern: /^\/teacher\/courses\/new$/, title: 'Create course' },
   { pattern: /^\/teacher\/courses\/[^/]+$/, title: 'Course details' },
 ];
 
@@ -86,6 +86,5 @@ export const creatorNav: NavItem[] = [
 
 export const creatorPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/creator\/assigned\/[^/]+$/, title: 'Assigned course' },
-  { pattern: /^\/creator\/courses\/new$/, title: 'Create course' },
   { pattern: /^\/creator\/courses\/[^/]+$/, title: 'Course details' },
 ];

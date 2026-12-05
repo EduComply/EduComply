@@ -2212,8 +2212,74 @@ button {
   width: 170px;
   height: 57px;
   margin: 0 0 12px;
+  padding: 6px 10px;
   overflow: hidden;
   border-radius: 10px;
+  background: var(--ec-staff-logo-bg); /* Figma "Logo Tile": the logo text is white */
+}
+
+.shell-staff .sidebar-logo img {
+  object-fit: contain;
+}
+
+.shell-staff .content {
+  background: var(--ec-staff-canvas);
+}
+
+/* Figma stat cards: icon square, large navy number, small label underneath. */
+.shell-staff .stat-tile {
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--ec-space-4);
+  border: 1px solid var(--ec-staff-border);
+  border-radius: 12px;
+  box-shadow: var(--ec-shadow-card);
+}
+
+.shell-staff .stat-tile > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-staff .stat-tile .stat-value {
+  order: -1;
+  margin: 0;
+  color: var(--ec-staff-title);
+  font-size: var(--ec-text-page);
+}
+
+.shell-staff .stat-tile .stat-label {
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-sm);
+  font-weight: 500;
+}
+
+.shell-staff .stat-tile .stat-icon {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ec-staff-icon-bg);
+  color: var(--ec-staff-accent);
+  place-items: center;
+}
+
+.shell-staff .card {
+  border: 1px solid var(--ec-staff-border);
+}
+
+.shell-staff .card-title,
+.shell-staff .page-title {
+  color: var(--ec-staff-title);
+}
+
+.shell-staff .welcome-banner.admin-banner {
+  border: 1px solid var(--ec-staff-border);
+  background: linear-gradient(90deg, var(--ec-staff-active-bg), var(--ec-surface));
+}
+
+.shell-staff .welcome-banner h2 {
+  color: var(--ec-staff-title);
 }
 
 .role-chip {
@@ -2285,6 +2351,10 @@ button {
   flex-shrink: 0;
   background: var(--ec-staff-avatar-bg);
   color: var(--ec-staff-avatar-text);
+}
+
+.sidebar-user > div {
+  min-width: 0;
 }
 
 .sidebar-user p {
@@ -2593,4 +2663,35 @@ button {
 
 .btn-danger:hover:not(:disabled) {
   background: #fef2f2;
+}
+
+.shell-staff .btn-primary {
+  background: var(--ec-staff-accent);
+}
+
+.shell-staff .card + .card,
+.shell-staff .back-link + .card {
+  margin-top: var(--ec-space-5);
+}
+
+.inline-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+  font-size: var(--ec-text-md);
+}
+
+.inline-check input {
+  accent-color: var(--ec-staff-accent);
+}
+
+.dialog.dialog-wide {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.restricted-note {
+  margin: var(--ec-space-3) 0;
 }

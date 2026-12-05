@@ -22,6 +22,22 @@ import { TrainingPage } from '@/features/learner/pages/TrainingPage';
 import { CreatorLayout } from '@/features/creator/CreatorLayout';
 import { CreatorDashboardPage } from '@/features/creator/pages/CreatorDashboardPage';
 import { MySubmissionsPage } from '@/features/creator/pages/CreatorFuturePages';
+import {
+  AssignedCourseDetailPage,
+  AssignedCoursesPage,
+  CreatorOwnCourseDetailPage,
+  CreatorOwnCoursesPage,
+} from '@/features/creator/pages/CreatorCoursePages';
+import {
+  AccessControlPage,
+  EntitlementsPage,
+  PaymentsPage,
+} from '@/features/admin/pages/AccessPages';
+import {
+  CourseCreatorsPage,
+  TeacherCourseDetailPage,
+  TeacherCoursesPage,
+} from '@/features/teacher/pages/TeacherCoursePages';
 import { TeacherLayout } from '@/features/teacher/TeacherLayout';
 import { TeacherDashboardPage } from '@/features/teacher/pages/TeacherDashboardPage';
 import {
@@ -81,6 +97,9 @@ export function App() {
       >
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<TeacherDashboardPage />} />
+        <Route path="courses" element={<TeacherCoursesPage />} />
+        <Route path="courses/:courseId" element={<TeacherCourseDetailPage />} />
+        <Route path="creators" element={<CourseCreatorsPage />} />
         <Route path="assignments" element={<LearnerAssignmentsPage />} />
         <Route path="progress" element={<LearnerProgressPage />} />
         <Route path="assessments" element={<AssessmentResultsPage />} />
@@ -99,6 +118,10 @@ export function App() {
       >
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<CreatorDashboardPage />} />
+        <Route path="assigned" element={<AssignedCoursesPage />} />
+        <Route path="assigned/:courseId" element={<AssignedCourseDetailPage />} />
+        <Route path="courses" element={<CreatorOwnCoursesPage />} />
+        <Route path="courses/:courseId" element={<CreatorOwnCourseDetailPage />} />
         <Route path="submissions" element={<MySubmissionsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<NotFoundPage embedded />} />
@@ -117,6 +140,9 @@ export function App() {
         <Route path="dashboard" element={<AdminDashboardPage />} />
         <Route path="users" element={adminOnly(<UsersPage />)} />
         <Route path="users/:userId" element={adminOnly(<UserDetailPage />)} />
+        <Route path="entitlements" element={adminOnly(<EntitlementsPage />)} />
+        <Route path="access-control" element={adminOnly(<AccessControlPage />)} />
+        <Route path="payments" element={adminOnly(<PaymentsPage />)} />
         <Route path="learners" element={adminOnly(<LearnersPage />)} />
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="certificates" element={adminOnly(<CertificatesPage />)} />

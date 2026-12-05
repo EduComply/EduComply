@@ -104,6 +104,16 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.role_changed': 'Role changed',
   'user.activated': 'Account activated',
   'user.deactivated': 'Account deactivated',
+  'entitlement.granted': 'Entitlement authorized',
+  'entitlement.activated': 'Entitlement activated',
+  'entitlement.revoked': 'Entitlement revoked',
+  'entitlement.expired': 'Entitlement expired',
+  'course.created': 'Course created',
+  'module.created': 'Module added',
+  'creator_permission.granted': 'Course Creator access granted',
+  'creator_permission.updated': 'Course Creator access updated',
+  'creator_permission.revoked': 'Course Creator access revoked',
+  'authz.denied': 'Access denied',
 };
 
 export function describeEvent(event: AuditEvent): string {
