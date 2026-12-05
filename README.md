@@ -4,7 +4,9 @@ Institutional Video Training and Interactive Assessment Platform.
 
 EduComply is designed to deliver mandatory compliance training (IT security, harassment prevention, ethics) with server-validated video progress, assessments, presence monitoring and verifiable certificates (Full Project Proposal v1.1).
 
-**Current status — Sprint 1 (authentication and foundation):** institutional sign-in (OpenID Connect via Keycloak), sessions, roles, user administration, the append-only audit log, health checks, the learner and admin portal shells, Docker and CI. Course, video, assessment, monitoring, certificate and reporting features are planned for Sprints 2–6; the pages for them show labelled demonstration data or "arrives in Sprint N" notices. Implementation status, deliberate differences from the design documents and open decisions: [docs/sprint1-alignment.md](docs/sprint1-alignment.md). API contract: [docs/openapi.yaml](docs/openapi.yaml).
+**Current status — Phase 1 + Phase 2 (four roles and permission management):** ADMIN, TEACHER, COURSE_CREATOR and LEARNER portals; account activation; course ownership, versions and modules; Teacher → Course Creator delegation (entire course or selected modules); Admin-authorized access entitlements (payment-ready, no payments). See [docs/role-permission-update.md](docs/role-permission-update.md) for the model, migrations, verification results and open client decisions.
+
+**Sprint 1 (authentication and foundation):** institutional sign-in (OpenID Connect via Keycloak), sessions, roles, user administration, the append-only audit log, health checks, the learner and admin portal shells, Docker and CI. Course, video, assessment, monitoring, certificate and reporting features are planned for Sprints 2–6; the pages for them show labelled demonstration data or "arrives in Sprint N" notices. Implementation status, deliberate differences from the design documents and open decisions: [docs/sprint1-alignment.md](docs/sprint1-alignment.md). API contract: [docs/openapi.yaml](docs/openapi.yaml).
 
 ## Tech stack
 
@@ -72,7 +74,7 @@ cp .env.example .env              # PowerShell: Copy-Item .env.example .env
 npm run auth:init-env             # once: adds Keycloak/OIDC dev settings + random secrets to .env
 npm run dev:deps                  # Redis + Keycloak in Docker, waits until healthy (Docker Desktop must run)
 npm run db:migrate:deploy         # apply committed migrations (non-destructive; needs port 5432 to Neon)
-npm run db:seed                   # create LEARNER / ADMIN / REVIEWER roles (idempotent)
+npm run db:seed                   # create ADMIN / TEACHER / COURSE_CREATOR / LEARNER roles (idempotent)
 npm run dev                       # preflight checks, then frontend + backend; Ctrl+C stops both
 ```
 
@@ -166,7 +168,8 @@ Sessions live in Redis (`educomply:session:<sha256(id)>`) with an **8-hour idle 
 | `POST /api/v1/auth/logout`                    | signed in + CSRF | `{ "idpLogoutUrl": "…" }` — open it to end the Keycloak session too |
 | `GET /api/v1/me`                              | signed in        | user, `roles`, `csrfToken`; `401 SESSION_EXPIRED` otherwise         |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | ADMIN            | search / detail                                                     |
-| `PATCH /api/v1/users/{id}/roles`              | ADMIN + CSRF     | `{ "roles": ["REVIEWER"], "reason": "…" }` — audited                |
+| `PATCH /api/v1/users/{id}/roles`              | ADMIN + CSRF     | `{ "roles": ["TEACHER"], "reason": "…" }` — audited                 |
+| `PATCH /api/v1/users/{id}/status`             | ADMIN + CSRF     | `{ "isActive": false, "reason": "…" }` — audited                    |
 | `GET /api/v1/audit-events`                    | ADMIN, REVIEWER  | append-only audit log, newest first                                 |
 
 Rate limits (Redis): `/auth/*` 20/min per IP (fails closed), signed-in routes 300/min per user.
@@ -175,13 +178,17 @@ Rate limits (Redis): `/auth/*` 20/min per IP (fails closed), signed-in routes 30
 
 **Portals and landing page.** The backend decides from the database role (never from Keycloak, the email or the browser) which portal a user may open and where they land after signing in; `GET /api/v1/me` returns both as `portals` and `homePath`.
 
-| Role       | Portal                             | Lands on             |
-| ---------- | ---------------------------------- | -------------------- |
-| `ADMIN`    | admin (all admin pages)            | `/admin/dashboard`   |
-| `REVIEWER` | admin (monitoring, reports, audit) | `/admin/dashboard`   |
-| `LEARNER`  | learner                            | `/learner/dashboard` |
+| Role             | Portal                                           | Lands on             |
+| ---------------- | ------------------------------------------------ | -------------------- |
+| `ADMIN`          | admin (users, roles, entitlements, audit)        | `/admin/dashboard`   |
+| `TEACHER`        | teacher (own courses, Course Creator delegation) | `/teacher/dashboard` |
+| `COURSE_CREATOR` | creator (assigned and own courses)               | `/creator/dashboard` |
+| `LEARNER`        | learner                                          | `/learner/dashboard` |
+| `REVIEWER`       | legacy, admin read-only pages; not assignable    | `/admin/dashboard`   |
 
-Priority if a user ever holds several roles: ADMIN, then REVIEWER, then LEARNER. A deep link (a page opened before signing in) is kept only if the user's portal allows it; otherwise the user lands on their home page. A learner opening `/admin` sees "You don't have access" and every admin API returns `403`; staff opening `/learner` are sent to the admin portal. A new account is always a LEARNER until an administrator changes the role (or `npm run db:grant-role` is run), so a person who should be an administrator must sign in once and then be granted ADMIN.
+Phase 2 endpoints (course ownership, delegation, entitlements) are listed in [docs/openapi.yaml](docs/openapi.yaml) (v1.1) and [docs/role-permission-update.md](docs/role-permission-update.md).
+
+Priority if a user ever holds several roles: ADMIN, TEACHER, COURSE_CREATOR, REVIEWER, LEARNER. A deep link (a page opened before signing in) is kept only if the user's portal allows it; otherwise the user lands on their home page. A learner opening `/admin` sees "You don't have access" and every admin API returns `403`; staff opening `/learner` are sent to the admin portal. A new account is always a LEARNER until an administrator changes the role (or `npm run db:grant-role` is run), so a person who should be an administrator must sign in once and then be granted ADMIN.
 
 ### Local Keycloak and test identities (development only)
 
@@ -208,17 +215,19 @@ Never reuse real institutional passwords for test identities. `npm run kc:user -
 
 ## Database (Neon PostgreSQL + Prisma)
 
-| Command                     | Purpose                                                                       |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `npm run db:validate`       | Validate `backend/prisma/schema.prisma`                                       |
-| `npm run db:generate`       | Generate Prisma Client (also runs before dev, build, typecheck, test)         |
-| `npm run db:inspect`        | Read-only: list tables and row counts (no connection details printed)         |
-| `npm run db:status`         | Show applied / pending migrations                                             |
-| `npm run db:migrate:deploy` | Apply pending committed migrations. Never resets or drops data                |
-| `npm run db:migrate:create` | Author a new migration from schema changes (review the SQL before committing) |
-| `npm run db:seed`           | Idempotently create the LEARNER, ADMIN and REVIEWER roles                     |
-| `npm run db:grant-role`     | Development only: grant a role to a signed-in test user (audited)             |
-| `npm run db:studio`         | Browse data in Prisma Studio                                                  |
+| Command                      | Purpose                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `npm run db:validate`        | Validate `backend/prisma/schema.prisma`                                         |
+| `npm run db:generate`        | Generate Prisma Client (also runs before dev, build, typecheck, test)           |
+| `npm run db:inspect`         | Read-only: list tables and row counts (no connection details printed)           |
+| `npm run db:status`          | Show applied / pending migrations                                               |
+| `npm run db:migrate:deploy`  | Apply pending committed migrations. Never resets or drops data                  |
+| `npm run db:migrate:create`  | Author a new migration from schema changes (review the SQL before committing)   |
+| `npm run db:seed`            | Idempotently create the ADMIN, TEACHER, COURSE_CREATOR and LEARNER roles        |
+| `npm run db:legacy-roles`    | Read-only: list accounts still holding the legacy REVIEWER role                 |
+| `npm run db:dev-entitlement` | Development only: give a Teacher/Course Creator an active entitlement (audited) |
+| `npm run db:grant-role`      | Development only: grant a role to a signed-in test user (audited)               |
+| `npm run db:studio`          | Browse data in Prisma Studio                                                    |
 
 - The app uses the **pooled** `DATABASE_URL`; Prisma CLI (migrations, studio) uses the **direct** `DIRECT_URL` ([backend/prisma.config.ts](backend/prisma.config.ts)).
 - Never run `prisma migrate reset` or `prisma db push --force-reset` against the shared Neon database.

@@ -73,7 +73,7 @@ Out of scope for Sprint 1: courses, playback, quizzes, monitoring, certificates,
 | ADMIN    | Admin portal; user search/detail, role changes (audited), audit log | Content, question banks, enrolments, flag review, reports |
 | REVIEWER | Admin portal (dashboard, monitoring, reports, audit log; read-only) | API design: monitoring flags only; audit log for AUDITOR  |
 
-The REVIEWER/AUDITOR split is an open client question (API design §11 Q3); see [sprint1-alignment.md](sprint1-alignment.md). No AUDITOR role exists yet.
+**Update (Phase 1–2):** the client confirmed four roles — ADMIN, TEACHER, COURSE_CREATOR, LEARNER. REVIEWER is kept only as a legacy, non-assignable role; AUDITOR was dropped. Authorization now combines role, ownership, delegated scope, access entitlements and account status in `modules/access/domain/policies.ts`. See [role-permission-update.md](role-permission-update.md).
 
 ## Sprint 1 data model (Task 2)
 
