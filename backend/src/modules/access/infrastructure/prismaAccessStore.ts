@@ -8,10 +8,8 @@ import type {
   AccessTx,
   AuditInput,
   CourseRecord,
-  ModuleRecord,
   PermissionRecord,
   UserBrief,
-  VersionRecord,
 } from '../application/ports.js';
 import { logger } from '../../../shared/logger.js';
 

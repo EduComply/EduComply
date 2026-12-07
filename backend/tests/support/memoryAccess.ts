@@ -75,7 +75,12 @@ export class MemoryAccess implements AccessStore {
 
   private tx(): AccessTx {
     const s = () => this.state;
-    const self = this;
+    // Named accessors instead of aliasing `this` (the object-literal methods below rebind it).
+    const self = {
+      brief: (u: AuthUser | undefined) => this.brief(u),
+      users: this.users,
+      nextId: () => this.nextId(),
+    };
     const perm = (id: string) => s().permissions.find((p) => p.id === id) ?? null;
     const reader: AccessTx = {
       async getUser(id) {

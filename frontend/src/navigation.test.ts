@@ -27,7 +27,12 @@ describe('role separation in navigation', () => {
   });
 
   it('Course Creator navigation has no learner or assignment pages', () => {
-    const paths = creatorNav.map((n) => n.path).join(' ');
-    expect(paths).not.toMatch(/learner|assign|progress|results/);
+    // Whole paths, not substrings: "assigned" (My Assigned Courses) is the creator's own
+    // delegated work and is allowed; learner assignment, progress and results are not.
+    const paths = creatorNav.map((n) => n.path);
+    for (const forbidden of ['learners', 'assignments', 'progress', 'assessments', 'results']) {
+      expect(paths).not.toContain(forbidden);
+    }
+    expect(paths.join(' ')).not.toMatch(/learner/);
   });
 });

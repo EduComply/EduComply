@@ -17,7 +17,7 @@ import { createUser } from '../../src/modules/users/infrastructure/userRepositor
 import type { RoleName } from '../../src/modules/users/domain/roles.js';
 import { toHttpError } from '../../src/shared/infrastructure/database/errors.js';
 import { disconnectPrisma, getPrisma } from '../../src/shared/infrastructure/database/prisma.js';
-import { asClient, inRollback, testIds } from './helpers.js';
+import { asClient, expectDbError, inRollback, testIds } from './helpers.js';
 
 const clock: Clock = { now: () => new Date() };
 const ctx = { requestId: 'db-test' };
@@ -116,8 +116,8 @@ describe('PrismaAccessStore (rolled back)', () => {
           status: 'PENDING',
         },
       });
-      const dupEnt = await tx.accessEntitlement
-        .create({
+      const dupEnt = await expectDbError(tx, () =>
+        tx.accessEntitlement.create({
           data: {
             userId: teacher.id,
             grantedById: admin.id,
@@ -126,8 +126,8 @@ describe('PrismaAccessStore (rolled back)', () => {
             canPublishCourse: false,
             status: 'PENDING',
           },
-        })
-        .catch((e: unknown) => e);
+        }),
+      );
       expect(toHttpError(dupEnt)?.status).toBe(409);
 
       const course = await tx.course.create({
@@ -146,16 +146,16 @@ describe('PrismaAccessStore (rolled back)', () => {
           scopeType: 'ENTIRE_COURSE',
         },
       });
-      const dupGrant = await tx.courseCreatorPermission
-        .create({
+      const dupGrant = await expectDbError(tx, () =>
+        tx.courseCreatorPermission.create({
           data: {
             courseId: course.id,
             creatorId: creator.id,
             grantedById: teacher.id,
             scopeType: 'ENTIRE_COURSE',
           },
-        })
-        .catch((e: unknown) => e);
+        }),
+      );
       expect(toHttpError(dupGrant)?.status).toBe(409);
     });
   });
@@ -229,9 +229,9 @@ describe('PrismaAccessStore (rolled back)', () => {
         where: { id: version.id },
         data: { status: 'PUBLISHED', publishedAt: new Date(), contentHash: 'a'.repeat(64) },
       });
-      const err = await tx.courseVersion
-        .update({ where: { id: version.id }, data: { title: 'changed' } })
-        .catch((e: unknown) => e);
+      const err = await expectDbError(tx, () =>
+        tx.courseVersion.update({ where: { id: version.id }, data: { title: 'changed' } }),
+      );
       expect(err).toBeInstanceOf(Error);
       expect(toHttpError(err)?.status).toBe(409);
     });

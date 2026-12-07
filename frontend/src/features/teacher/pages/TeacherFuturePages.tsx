@@ -8,9 +8,9 @@ export function LearnerAssignmentsPage() {
       description="Assign your published courses to individual learners or groups."
       sprint={3}
     >
-      Assignment needs course publishing and the enrolment module. The authorization rule is
-      already in place: only the course owner, with an active entitlement, may assign learners to
-      a published course; delegated Course Creators never can.
+      Assignment needs course publishing and the enrolment module. The authorization rule is already
+      in place: only the course owner, with an active entitlement, may assign learners to a
+      published course; delegated Course Creators never can.
     </FuturePage>
   );
 }
@@ -23,8 +23,8 @@ export function LearnerProgressPage() {
       description="Video completion, quiz performance and overall progress for your learners."
       sprint={4}
     >
-      Progress becomes available with validated playback and enrolments. You will only see
-      learners assigned to courses you own.
+      Progress becomes available with validated playback and enrolments. You will only see learners
+      assigned to courses you own.
     </FuturePage>
   );
 }
