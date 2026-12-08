@@ -46,6 +46,7 @@
     "db:grant-role": "npm run db:grant-role -w backend --",
     "db:legacy-roles": "npm run db:legacy-roles -w backend",
     "db:dev-entitlement": "npm run db:dev-entitlement -w backend --",
+    "db:set-environment": "npm run db:set-environment -w backend --",
     "db:studio": "npm run db:studio -w backend",
     "redis:up": "docker compose -p educomply up -d redis",
     "redis:down": "docker compose -p educomply stop redis",

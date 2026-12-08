@@ -20,6 +20,8 @@ export const AuditAction = {
   EntitlementRevoked: 'entitlement.revoked',
   EntitlementExpired: 'entitlement.expired',
   AccessDenied: 'authz.denied',
+  // Operations
+  DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;
 
 export type AuditActionName = (typeof AuditAction)[keyof typeof AuditAction];

@@ -331,3 +331,15 @@ model AccessEntitlement {
   @@index([status])
   @@map("access_entitlement")
 }
+
+/// Single-row marker of what this database is used for (review fix F-02). Defaults to
+/// 'production'; development-fixture entitlements are refused by the access_entitlement
+/// trigger unless it is 'development' or 'test'. Changed only by `npm run db:set-environment`
+/// (audited). CHECK constraints and the no-delete trigger live in the migration SQL.
+model DeploymentEnvironment {
+  id        Int      @id @default(1) @db.SmallInt
+  name      String   @db.VarChar(20)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("deployment_environment")
+}

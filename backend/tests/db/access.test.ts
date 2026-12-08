@@ -211,6 +211,44 @@ describe('PrismaAccessStore (rolled back)', () => {
     });
   });
 
+  it('development-fixture entitlements are refused unless the database is marked development/test (F-02)', async () => {
+    await inRollback(async (tx) => {
+      const teacher = await person(tx, 'TEACHER');
+      const fixture = {
+        userId: teacher.id,
+        source: 'DEVELOPMENT_FIXTURE' as const,
+        canCreateCourse: true,
+        canPublishCourse: true,
+        status: 'ACTIVE' as const,
+        activatedAt: new Date(),
+      };
+      // Marker changes are rolled back with the rest of the test.
+      await tx.deploymentEnvironment.update({ where: { id: 1 }, data: { name: 'production' } });
+      const refused = await expectDbError(tx, () => tx.accessEntitlement.create({ data: fixture }));
+      expect(String((refused as Error).message)).toMatch(
+        /development-fixture entitlements are disabled/,
+      );
+      // An Admin authorization is unaffected by the marker.
+      await tx.accessEntitlement.create({
+        data: {
+          ...fixture,
+          source: 'ADMIN_AUTHORIZATION',
+          grantedById: (await person(tx, 'ADMIN')).id,
+          userId: (await person(tx, 'TEACHER')).id,
+        },
+      });
+
+      await tx.deploymentEnvironment.update({ where: { id: 1 }, data: { name: 'development' } });
+      await expect(tx.accessEntitlement.create({ data: fixture })).resolves.toMatchObject({
+        source: 'DEVELOPMENT_FIXTURE',
+      });
+
+      // The marker cannot be removed to switch the guard off (restrict_violation trigger).
+      await expectDbError(tx, () => tx.deploymentEnvironment.delete({ where: { id: 1 } }));
+      expect(await tx.deploymentEnvironment.count()).toBe(1);
+    });
+  });
+
   it('a published version is immutable at the database level', async () => {
     await inRollback(async (tx) => {
       const teacher = await person(tx, 'TEACHER');

@@ -215,19 +215,20 @@ Never reuse real institutional passwords for test identities. `npm run kc:user -
 
 ## Database (Neon PostgreSQL + Prisma)
 
-| Command                      | Purpose                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `npm run db:validate`        | Validate `backend/prisma/schema.prisma`                                         |
-| `npm run db:generate`        | Generate Prisma Client (also runs before dev, build, typecheck, test)           |
-| `npm run db:inspect`         | Read-only: list tables and row counts (no connection details printed)           |
-| `npm run db:status`          | Show applied / pending migrations                                               |
-| `npm run db:migrate:deploy`  | Apply pending committed migrations. Never resets or drops data                  |
-| `npm run db:migrate:create`  | Author a new migration from schema changes (review the SQL before committing)   |
-| `npm run db:seed`            | Idempotently create the ADMIN, TEACHER, COURSE_CREATOR and LEARNER roles        |
-| `npm run db:legacy-roles`    | Read-only: list accounts still holding the legacy REVIEWER role                 |
-| `npm run db:dev-entitlement` | Development only: give a Teacher/Course Creator an active entitlement (audited) |
-| `npm run db:grant-role`      | Development only: grant a role to a signed-in test user (audited)               |
-| `npm run db:studio`          | Browse data in Prisma Studio                                                    |
+| Command                      | Purpose                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run db:validate`        | Validate `backend/prisma/schema.prisma`                                                                                       |
+| `npm run db:generate`        | Generate Prisma Client (also runs before dev, build, typecheck, test)                                                         |
+| `npm run db:inspect`         | Read-only: list tables and row counts (no connection details printed)                                                         |
+| `npm run db:status`          | Show applied / pending migrations                                                                                             |
+| `npm run db:migrate:deploy`  | Apply pending committed migrations. Never resets or drops data                                                                |
+| `npm run db:migrate:create`  | Author a new migration from schema changes (review the SQL before committing)                                                 |
+| `npm run db:seed`            | Idempotently create the ADMIN, TEACHER, COURSE_CREATOR and LEARNER roles                                                      |
+| `npm run db:legacy-roles`    | Read-only: list accounts still holding the legacy REVIEWER role                                                               |
+| `npm run db:dev-entitlement` | Development only: give a Teacher/Course Creator an active entitlement (audited); needs a database marked `development`/`test` |
+| `npm run db:set-environment` | Mark what this database is for (`development`/`test`/`production`, default `production`); retype the host; audited            |
+| `npm run db:grant-role`      | Development only: grant a role to a signed-in test user (audited)                                                             |
+| `npm run db:studio`          | Browse data in Prisma Studio                                                                                                  |
 
 - The app uses the **pooled** `DATABASE_URL`; Prisma CLI (migrations, studio) uses the **direct** `DIRECT_URL` ([backend/prisma.config.ts](backend/prisma.config.ts)).
 - Never run `prisma migrate reset` or `prisma db push --force-reset` against the shared Neon database.
