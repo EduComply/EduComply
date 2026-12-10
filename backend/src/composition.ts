@@ -9,6 +9,8 @@ import {
   PrismaAccessStore,
 } from './modules/access/infrastructure/prismaAccessStore.js';
 import { CourseService } from './modules/courses/application/courseService.js';
+import { EnrolmentService } from './modules/enrolments/application/enrolmentService.js';
+import { PrismaEnrolmentStore } from './modules/enrolments/infrastructure/prismaEnrolmentStore.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -43,6 +45,8 @@ export interface AppModules {
   access: AccessService;
   /** Phase 2: minimum course ownership, versions and modules. */
   courses: CourseService;
+  /** Sprint 2 (SCRUM-20): learner assignment, My Courses and notifications. */
+  enrolments: EnrolmentService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -95,6 +99,7 @@ export function createDefaultModules(
     courses: new CourseService(accessStore, systemClock, (db, list) =>
       access.permissionViews(db, list),
     ),
+    enrolments: new EnrolmentService(new PrismaEnrolmentStore(getPrisma, accessStore), systemClock),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,

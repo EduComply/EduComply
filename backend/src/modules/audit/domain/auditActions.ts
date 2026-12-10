@@ -20,6 +20,9 @@ export const AuditAction = {
   EntitlementRevoked: 'entitlement.revoked',
   EntitlementExpired: 'entitlement.expired',
   AccessDenied: 'authz.denied',
+  // Sprint 2 — learner assignment and notifications (SCRUM-20)
+  EnrolmentCreated: 'enrolment.created',
+  NotificationRead: 'notification.read',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;

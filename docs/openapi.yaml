@@ -19,7 +19,7 @@ info:
     central policy (backend `modules/access/domain/policies.ts`) that also checks ownership,
     delegated scope, an effective access entitlement and account status. Out-of-scope course
     resources answer `404 NOT_FOUND`; in-scope but not permitted answer `403`.
-    `x-implementation` marks what exists today: `phase-1`, `phase-2` or `planned` (absent).
+    `x-implementation` marks what exists today: `phase-1`, `phase-2`, `sprint-2` or `planned` (absent).
 
     **Changelog 1.0.0 → 1.1.0.** Role enum: TEACHER and COURSE_CREATOR added, AUDITOR removed
     (never implemented), REVIEWER legacy. Course authoring moved from ADMIN to course owners
@@ -1427,6 +1427,177 @@ paths:
               schema: { $ref: '#/components/schemas/Assessment' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  # ───────────────────── Learner assignment and notifications (SCRUM-20) ─────────────────────
+  # The course owner assigns learners to the course's EXACT published version (chosen by the
+  # server and never replaced when a newer version is published). Assigned courses appear in
+  # the learner's My Courses at once (no acceptance step) with the notification
+  # "You have been assigned <course>". Enrolment, notification and audit commit together.
+  /learners:
+    get:
+      tags: [Enrolments]
+      operationId: searchLearners
+      summary: Active learner accounts a course owner can assign
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.directory
+      x-implementation: sprint-2
+      parameters:
+        - { name: q, in: query, description: Name or email contains (case-insensitive), schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Learners (id, display name, email only)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserSummary' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /courses/{courseId}/assignments:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [Enrolments]
+      operationId: listCourseAssignments
+      summary: Learners assigned to the course (owner only; newest first)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.progress.view
+      x-implementation: sprint-2
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/CourseAssignment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Enrolments]
+      operationId: assignLearners
+      summary: Assign the published course to one or many learners
+      description: |
+        Owner with a course-creation entitlement; the course must be PUBLISHED (403 otherwise).
+        Delegated Course Creators get 403; Admins, Learners and unrelated users 404.
+
+        **All or nothing:** if any id is not an active LEARNER account the whole request is
+        refused (422 `INVALID_LEARNERS`, the ids are listed) and nothing — no enrolment, no
+        notification — is written. **Safe retry:** learners who already have an active
+        enrolment are skipped and listed in `alreadyAssigned` (no second notification); the
+        response is 201 when at least one learner was assigned, 200 when none was.
+        The version, assigner and status are set by the server (unknown fields → 400).
+        A course marked PUBLISHED without a published version answers 409
+        `NO_PUBLISHED_VERSION`.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
+      x-audit: enrolment.created
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignmentInput' }
+      responses:
+        '200':
+          description: Nothing new (every learner was already assigned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentResult' }
+        '201':
+          description: At least one learner assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /me/courses:
+    get:
+      tags: [Enrolments]
+      operationId: listMyCourses
+      summary: The signed-in learner's assigned courses ("My Courses"; newest first)
+      description: Only the caller's own enrolments (withdrawn ones are hidden).
+      x-roles: [LEARNER]
+      x-authorization: enrolment.list_own
+      x-implementation: sprint-2
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Assigned courses
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MyCourse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /me/notifications:
+    get:
+      tags: [Enrolments]
+      operationId: listMyNotifications
+      summary: The signed-in user's notifications (newest first) with the unread count
+      x-roles: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER]
+      x-authorization: notification.list_own
+      x-implementation: sprint-2
+      parameters:
+        - { name: unreadOnly, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    required: [unreadCount]
+                    properties:
+                      unreadCount: { type: integer }
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Notification' }
+  /me/notifications/{notificationId}/read:
+    parameters:
+      - { name: notificationId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [Enrolments]
+      operationId: markNotificationRead
+      summary: Mark one of the caller's notifications read (idempotent)
+      description: Another user's notification id answers 404. Only the first read is audited.
+      x-roles: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER]
+      x-authorization: notification.list_own
+      x-audit: notification.read
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '200':
+          description: Read
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ───────────────────────────── Enrolments ─────────────────────────────
   /enrolments:
     get:
@@ -1457,43 +1628,6 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/Enrolment' }
-    post:
-      tags: [Enrolments]
-      operationId: createEnrolments
-      summary: Assign users or groups to a course
-      x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: learner.assign
-      x-audit: ENROLMENTS_CREATED
-      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [courseId]
-              properties:
-                courseId: { $ref: '#/components/schemas/Id' }
-                userIds:
-                  type: array
-                  items: { $ref: '#/components/schemas/Id' }
-                groups:
-                  type: array
-                  items: { type: string }
-                dueAt: { type: string, format: date-time }
-      responses:
-        '201':
-          description: Result
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  created: { type: integer }
-                  skippedAlreadyEnrolled: { type: integer }
-                  enrolmentIds:
-                    type: array
-                    items: { $ref: '#/components/schemas/Id' }
   /enrolments/bulk:
     post:
       tags: [Enrolments]
@@ -2958,6 +3092,93 @@ components:
             versionId: { $ref: '#/components/schemas/Id' }
 
     # ── Enrolments ──
+    # ── Learner assignment and notifications (SCRUM-20) ──
+    AssignmentInput:
+      type: object
+      additionalProperties: false
+      required: [learnerIds]
+      properties:
+        learnerIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    AssignmentResult:
+      type: object
+      required: [courseId, courseVersion, assigned, alreadyAssigned]
+      properties:
+        courseId: { $ref: '#/components/schemas/Id' }
+        courseVersion:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: integer }
+        assigned:
+          type: array
+          items:
+            type: object
+            properties:
+              enrolmentId: { $ref: '#/components/schemas/Id' }
+              learner: { $ref: '#/components/schemas/UserSummary' }
+              assignedAt: { type: string, format: date-time }
+              notificationId: { $ref: '#/components/schemas/Id' }
+        alreadyAssigned:
+          type: array
+          items:
+            type: object
+            properties:
+              enrolmentId: { type: [string, 'null'], format: uuid }
+              learner: { $ref: '#/components/schemas/UserSummary' }
+    AssignmentStatus:
+      description: Stored enrolment state (a subset of `EnrolmentStatus`; later sprints add progress).
+      type: string
+      enum: [ASSIGNED, IN_PROGRESS, COMPLETED, WITHDRAWN]
+    CourseAssignment:
+      type: object
+      properties:
+        enrolmentId: { $ref: '#/components/schemas/Id' }
+        learner: { $ref: '#/components/schemas/UserSummary' }
+        status: { $ref: '#/components/schemas/AssignmentStatus' }
+        assignedAt: { type: string, format: date-time }
+        assignedBy: { $ref: '#/components/schemas/UserSummary' }
+        courseVersion:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: [integer, 'null'] }
+        endedAt: { type: [string, 'null'], format: date-time }
+    MyCourse:
+      type: object
+      properties:
+        enrolmentId: { $ref: '#/components/schemas/Id' }
+        status: { $ref: '#/components/schemas/AssignmentStatus' }
+        assignedAt: { type: string, format: date-time }
+        assignedBy: { $ref: '#/components/schemas/UserSummary' }
+        course:
+          description: Title and description of the exact version assigned.
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseCode: { type: string }
+            title: { type: string }
+            description: { type: [string, 'null'] }
+        version:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: integer }
+            publishedAt: { type: [string, 'null'], format: date-time }
+    Notification:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { type: string, enum: [COURSE_ASSIGNED] }
+        title: { type: string, examples: ['Course assigned'] }
+        body: { type: string, examples: ['You have been assigned Fire Safety'] }
+        courseId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
     EnrolmentStatus:
       type: string
       enum: [ASSIGNED, IN_PROGRESS, AWAITING_REVIEW, COMPLETED, FAILED, OVERDUE, WITHDRAWN]

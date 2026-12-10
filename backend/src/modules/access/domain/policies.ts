@@ -32,6 +32,10 @@ export const SYSTEM_ACTIONS = [
   'course.list_owned',
   'delegation.directory',
   'delegation.list_received',
+  // Sprint 2 (SCRUM-20): learner assignment and notifications.
+  'learner.directory',
+  'enrolment.list_own',
+  'notification.list_own',
 ] as const;
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
 
@@ -162,6 +166,12 @@ const SYSTEM_ROLES: Record<SystemAction, readonly StoredRoleName[]> = {
   'course.list_owned': AUTHORING_ROLES,
   'delegation.directory': ['TEACHER'],
   'delegation.list_received': ['COURSE_CREATOR'],
+  // Course owners pick learners to assign (needs an entitlement, like learner.assign).
+  'learner.directory': AUTHORING_ROLES,
+  // A learner's own assigned courses ("My Courses"); no acceptance step.
+  'enrolment.list_own': ['LEARNER'],
+  // Every account reads and marks its own notifications.
+  'notification.list_own': ['ADMIN', 'TEACHER', 'COURSE_CREATOR', 'LEARNER', 'REVIEWER'],
 };
 
 export function authorizeSystem(actor: Actor, action: SystemAction): Decision {
@@ -171,6 +181,9 @@ export function authorizeSystem(actor: Actor, action: SystemAction): Decision {
     return forbid('ENTITLEMENT_REQUIRED');
   }
   if (action === 'delegation.directory' && !actor.entitlement.canCreateCourse) {
+    return forbid('ENTITLEMENT_REQUIRED');
+  }
+  if (action === 'learner.directory' && !actor.entitlement.canCreateCourse) {
     return forbid('ENTITLEMENT_REQUIRED');
   }
   return allow();

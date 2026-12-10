@@ -251,7 +251,8 @@ describe('system-level policies (Admin, deny by default)', () => {
   });
 
   it('learners hold no authoring, delegation or management capability', () => {
-    expect(systemCapabilities(learner)).toEqual([]);
+    // Only self-service: their own assigned courses and notifications (SCRUM-20).
+    expect(systemCapabilities(learner)).toEqual(['enrolment.list_own', 'notification.list_own']);
   });
 });
 
