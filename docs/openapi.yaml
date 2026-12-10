@@ -800,32 +800,47 @@ paths:
     patch:
       tags: [Courses]
       operationId: updateCourse
-      summary: Update course metadata
+      summary: Update course metadata (title, description)
+      description: |
+        Owner only, with an effective course-creation entitlement (403 `ENTITLEMENT_REQUIRED`
+        without one). Delegated Course Creators cannot edit course metadata. Owner, status and
+        course code are not editable here (unknown fields → 400). An archived course answers
+        409 `COURSE_ARCHIVED`. Only changed fields are written to the audit event.
+        Planned: `If-Match` optimistic concurrency.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.update
+      x-audit: course.updated
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CourseInput' }
+            schema: { $ref: '#/components/schemas/CoursePatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Course' }
-        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/archive:
     post:
       tags: [Courses]
       operationId: archiveCourse
-      summary: Archive a course; enrolments become read-only
+      summary: Archive a course (one way); enrolments become read-only
+      description: |
+        Owner only, with an effective entitlement. Sets `status` ARCHIVED and `archivedAt`;
+        there is no un-archive. A second archive answers 409 `COURSE_ARCHIVED`. The reason is
+        stored in the audit event.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.archive
-      x-audit: COURSE_ARCHIVED
+      x-audit: course.archived
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -837,13 +852,16 @@ paths:
               type: object
               required: [reason]
               properties:
-                reason: { $ref: '#/components/schemas/Reason' }
+                reason: { type: string, minLength: 3, maxLength: 500 }
       responses:
         '200':
           description: Archived
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Course' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/versions:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
@@ -868,16 +886,28 @@ paths:
     post:
       tags: [Courses]
       operationId: createCourseVersion
-      summary: Create a new draft version copied from the latest version
+      summary: Create a new draft version copied from the latest published version
+      description: |
+        Owner only, with an effective entitlement. Copies the modules and video lessons of the
+        latest PUBLISHED version (same order) into version `max + 1` with status DRAFT; the
+        published version is not changed. 409 `DRAFT_EXISTS` while a draft is open (one draft
+        per course); 409 `NO_PUBLISHED_VERSION` when nothing is published yet. Empty body.
+        Delegations (pending client decision D-7): an ENTIRE_COURSE grant covers the new draft,
+        a SELECTED_MODULES grant stays on the version it was granted for.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: version.create
+      x-audit: course_version.created
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '201':
-          description: Draft created
+          description: Draft created (with its modules and lessons)
+          headers: { Location: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CourseVersion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/versions/{versionId}:
     parameters:
@@ -940,29 +970,107 @@ paths:
               schema: { $ref: '#/components/schemas/CourseVersion' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-  /courses/{courseId}/versions/{versionId}/videos:
+  /courses/{courseId}/versions/{versionId}/modules/{moduleId}/videos:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/VersionId' }
+      - { $ref: '#/components/parameters/ModuleId' }
+    get:
+      tags: [Videos]
+      operationId: listModuleVideos
+      summary: Video lessons of a module, in order
+      description: Delegated Course Creators see only modules in their scope (others → 404).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Lessons
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VideoLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Videos]
       operationId: addVideo
-      summary: Add a video to a draft version
+      summary: Add a video lesson to a module of a DRAFT version (appended at the end)
+      description: |
+        Owner (with entitlement) or a delegate with `canEditVideos` whose scope includes the
+        module. A published or archived version answers 409 `VERSION_NOT_EDITABLE`.
+        `moduleId`, `courseVersionId`, `sequenceOrder` and `createdById` in the body are unknown
+        fields (400).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_videos
+      x-audit: video.created
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VideoLessonInput' }
+      responses:
+        '201':
+          description: Created
+          headers: { Location: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/versions/{versionId}/modules/{moduleId}/videos/order:
+    put:
+      tags: [Videos]
+      operationId: reorderVideos
+      summary: Set the order of a module's lessons (draft only)
+      description: |
+        `videoIds` must list every lesson of the module exactly once, otherwise 422
+        `INVALID_ORDER`.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video.reordered
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/VersionId' }
+        - { $ref: '#/components/parameters/ModuleId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VideoInput' }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [videoIds]
+              properties:
+                videoIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { $ref: '#/components/schemas/Id' }
       responses:
-        '201':
-          description: Created
+        '200':
+          description: Lessons in the new order
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VideoLesson' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /courses/{courseId}/versions/{versionId}/assessments:
     parameters:
       - { $ref: '#/components/parameters/CourseId' }
@@ -1010,45 +1118,58 @@ paths:
     get:
       tags: [Videos]
       operationId: getVideo
-      summary: Video metadata
+      summary: Video lesson
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: module.view
+      x-implementation: phase-2
       responses:
         '200':
-          description: Video
+          description: Video lesson
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Videos]
       operationId: updateVideo
-      summary: Update title, order or required watch percentage (draft only)
+      summary: Update a lesson's details (draft only)
+      description: |
+        Order is changed with `PUT .../videos/order`. A lesson cannot move to another module or
+        version. Only changed fields are written to the audit event.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_videos
+      x-audit: video.updated
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VideoInput' }
+            schema: { $ref: '#/components/schemas/VideoLessonPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
     delete:
       tags: [Videos]
       operationId: deleteVideo
-      summary: Remove a video from a draft version
+      summary: Remove a lesson from a draft version (later lessons move up)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_videos
+      x-audit: video.deleted
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /videos/{videoId}/upload-url:
     post:
@@ -2358,6 +2479,7 @@ components:
     UserId: { name: userId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CourseId: { name: courseId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VersionId: { name: versionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ModuleId: { name: moduleId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VideoId: { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CheckpointId: { name: checkpointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     BankId: { name: bankId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -2660,6 +2782,61 @@ components:
             id: { $ref: '#/components/schemas/Id' }
             courseVersionId: { $ref: '#/components/schemas/Id' }
             sequenceOrder: { type: integer, minimum: 1 }
+            videos:
+              type: array
+              description: Video lessons in order (in version responses)
+              items: { $ref: '#/components/schemas/VideoLesson' }
+    CoursePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 5000 }
+    VideoLessonInput:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        durationSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+          description: Entered by hand until uploads (Sprint 3) set it from the file
+        storageKey:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Object-storage key or https URL of the video
+        requiredWatchPercent: { type: integer, minimum: 1, maximum: 100, default: 100 }
+    VideoLessonPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 5000 }
+        durationSeconds: { type: [integer, 'null'], minimum: 1, maximum: 86400 }
+        storageKey: { type: [string, 'null'], minLength: 1, maxLength: 500 }
+        requiredWatchPercent: { type: integer, minimum: 1, maximum: 100 }
+    VideoLesson:
+      allOf:
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          required: [id, courseVersionId, moduleId, title, sequenceOrder, requiredWatchPercent]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseVersionId: { $ref: '#/components/schemas/Id' }
+            moduleId: { $ref: '#/components/schemas/Id' }
+            title: { type: string }
+            description: { type: [string, 'null'] }
+            sequenceOrder: { type: integer, minimum: 1 }
+            durationSeconds: { type: [integer, 'null'] }
+            storageKey: { type: [string, 'null'] }
+            requiredWatchPercent: { type: integer }
+            createdById: { $ref: '#/components/schemas/Id' }
     ScopeType:
       type: string
       enum: [ENTIRE_COURSE, SELECTED_MODULES]
