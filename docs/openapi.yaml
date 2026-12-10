@@ -19,7 +19,7 @@ info:
     central policy (backend `modules/access/domain/policies.ts`) that also checks ownership,
     delegated scope, an effective access entitlement and account status. Out-of-scope course
     resources answer `404 NOT_FOUND`; in-scope but not permitted answer `403`.
-    `x-implementation` marks what exists today: `phase-1`, `phase-2` or `planned` (absent).
+    `x-implementation` marks what exists today: `phase-1`, `phase-2`, `sprint-2` or `planned` (absent).
 
     **Changelog 1.0.0 → 1.1.0.** Role enum: TEACHER and COURSE_CREATOR added, AUDITOR removed
     (never implemented), REVIEWER legacy. Course authoring moved from ADMIN to course owners
@@ -1213,16 +1213,23 @@ paths:
         '204': { description: Deleted }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  # ───────────────────────────── Question banks ─────────────────────────────
-  /question-banks:
+  # ───────────────────────────── Question banks (SCRUM-18) ─────────────────────────────
+  # Course-scoped: a bank belongs to one course. Reads use the policy `question_bank.view`,
+  # changes `content.edit_quizzes` at course level: the course owner with a course-creation
+  # entitlement, or a delegated Course Creator whose ENTIRE_COURSE grant includes "edit
+  # quizzes" (SELECTED_MODULES grants get 403). Admins, Learners and unrelated users get 404.
+  # Every change is audited in the same transaction; refused changes write `authz.denied`.
+  /courses/{courseId}/question-banks:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
     get:
       tags: [QuestionBanks]
       operationId: listQuestionBanks
-      summary: List question banks
+      summary: Question banks of a course (newest first)
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       parameters:
-        - { name: q, in: query, schema: { type: string } }
+        - { name: includeArchived, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
@@ -1238,12 +1245,20 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/QuestionBank' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [QuestionBanks]
       operationId: createQuestionBank
-      summary: Create a question bank
+      summary: Create a question bank in the course
+      description: |
+        The course comes from the path and the author from the session; `courseId`,
+        `ownerId`, `createdById` or `status` in the body are unknown fields (400). Active bank
+        names are unique per course, case-insensitive (409 `BANK_NAME_TAKEN`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question_bank.created
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1253,65 +1268,107 @@ paths:
       responses:
         '201':
           description: Created
+          headers:
+            Location: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/QuestionBank' }
-  /question-banks/{bankId}:
-    parameters: [{ $ref: '#/components/parameters/BankId' }]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/question-banks/{bankId}:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
     get:
       tags: [QuestionBanks]
       operationId: getQuestionBank
-      summary: Bank metadata with question counts by topic and difficulty
+      summary: Bank with active-question counts by topic and difficulty
+      description: |
+        `stats` counts active questions by their current revision (for SCRUM-19 selection
+        rules). `editable` is true while the bank is active and the caller may change it.
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       responses:
         '200':
           description: Bank
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/QuestionBank' }
+              schema: { $ref: '#/components/schemas/QuestionBankDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [QuestionBanks]
       operationId: updateQuestionBank
-      summary: Update bank metadata
+      summary: Rename or describe an active bank
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
-      parameters:
-        - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
+      x-audit: question_bank.updated
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/QuestionBankInput' }
+            schema: { $ref: '#/components/schemas/QuestionBankPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/QuestionBank' }
-    delete:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`BANK_ARCHIVED` (read-only) or `BANK_NAME_TAKEN`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /courses/{courseId}/question-banks/{bankId}/archive:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
+    post:
       tags: [QuestionBanks]
-      operationId: deleteQuestionBank
-      summary: Delete an unused bank (409 if referenced by a published version)
+      operationId: archiveQuestionBank
+      summary: Archive a bank (one-way; replaces delete)
+      description: |
+        Banks are never deleted: published course versions may refer to their question
+        revisions. An archived bank is read-only (409 `BANK_ARCHIVED` on any change) and its
+        name can be reused by a new bank.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question_bank.archived
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
-        '204': { description: Deleted }
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionBank' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /question-banks/{bankId}/questions:
-    parameters: [{ $ref: '#/components/parameters/BankId' }]
+  /courses/{courseId}/question-banks/{bankId}/questions:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
     get:
       tags: [QuestionBanks]
       operationId: listQuestions
-      summary: List questions in a bank (admin view includes answer keys)
+      summary: Questions of a bank with answer keys (staff only; newest first)
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       parameters:
-        - { name: topic, in: query, schema: { type: string } }
+        - { name: topic, in: query, description: Case-insensitive exact topic, schema: { type: string, maxLength: 100 } }
         - { name: difficulty, in: query, schema: { $ref: '#/components/schemas/Difficulty' } }
         - { name: type, in: query, schema: { $ref: '#/components/schemas/QuestionType' } }
+        - { name: includeRetired, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
@@ -1327,12 +1384,20 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/AdminQuestion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [QuestionBanks]
       operationId: createQuestion
-      summary: Add a question
+      summary: Add a question (revision 1)
+      description: |
+        The server generates option ids (and the two TRUE_FALSE options). SINGLE_CHOICE needs
+        exactly one correct option, MULTIPLE_CHOICE at least one, and option texts must be
+        distinct (422 `INVALID_QUESTION`; the database checks the same rules).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question.created
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1342,53 +1407,80 @@ paths:
       responses:
         '201':
           description: Created
+          headers:
+            Location: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
         '400': { $ref: '#/components/responses/BadRequest' }
-  /questions/{questionId}:
-    parameters: [{ $ref: '#/components/parameters/QuestionId' }]
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /courses/{courseId}/question-banks/{bankId}/questions/{questionId}:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
+      - { $ref: '#/components/parameters/QuestionId' }
     get:
       tags: [QuestionBanks]
       operationId: getQuestion
-      summary: Question with options, answer key and feedback
+      summary: Question (current revision) with options, answer key and feedback
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       responses:
         '200':
           description: Question
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
-    patch:
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
       tags: [QuestionBanks]
-      operationId: updateQuestion
-      summary: Edit a question (creates a new question revision; published versions keep the old one)
+      operationId: reviseQuestion
+      summary: Save new content as the next revision
+      description: |
+        Earlier revisions never change, so a published course version keeps the exact content
+        it used. `baseRevision` is the revision the editor started from; if the question was
+        changed meanwhile the save is refused (409 `STALE_REVISION`). Retired questions and
+        archived banks are read-only (409 `QUESTION_RETIRED`, `BANK_ARCHIVED`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
-      parameters:
-        - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
+      x-audit: question.revised
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/QuestionInput' }
+            schema: { $ref: '#/components/schemas/QuestionRevisionInput' }
       responses:
         '200':
-          description: Updated
+          description: Revised
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     delete:
       tags: [QuestionBanks]
-      operationId: deleteQuestion
-      summary: Retire a question (soft delete)
+      operationId: retireQuestion
+      summary: Retire a question (one-way soft delete; revisions are kept)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question.retired
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Retired }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   # ───────────────────────────── Assessments ─────────────────────────────
   /assessments/{assessmentId}:
@@ -2829,79 +2921,157 @@ components:
             id: { $ref: '#/components/schemas/Id' }
             videoId: { $ref: '#/components/schemas/Id' }
 
-    # ── Question banks ──
+    # ── Question banks (SCRUM-18) ──
     QuestionType:
       type: string
       enum: [SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE]
     Difficulty:
+      description: Shared with SCRUM-19 selection rules (database enum `question_difficulty`).
       type: string
       enum: [EASY, MEDIUM, HARD]
     QuestionBankInput:
       type: object
+      additionalProperties: false
       required: [name]
       properties:
-        name: { type: string }
-        description: { type: string }
-        topics:
-          type: array
-          items: { type: string }
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+    QuestionBankPatch:
+      description: At least one field.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: [string, 'null'], maxLength: 2000 }
     QuestionBank:
+      type: object
+      required: [id, courseId, name, description, status, questionCount, createdBy, archivedAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        status: { type: string, enum: [ACTIVE, ARCHIVED] }
+        questionCount: { type: integer, description: Active (not retired) questions }
+        createdBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    QuestionBankDetail:
       allOf:
-        - $ref: '#/components/schemas/QuestionBankInput'
-        - $ref: '#/components/schemas/Timestamps'
+        - $ref: '#/components/schemas/QuestionBank'
         - type: object
+          required: [stats, editable]
           properties:
-            id: { $ref: '#/components/schemas/Id' }
-            questionCount: { type: integer }
-            countsByTopic:
+            editable: { type: boolean }
+            stats:
               type: object
-              additionalProperties: { type: integer }
+              properties:
+                byTopic:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      topic: { type: [string, 'null'] }
+                      count: { type: integer }
+                byDifficulty:
+                  type: object
+                  properties:
+                    EASY: { type: integer }
+                    MEDIUM: { type: integer }
+                    HARD: { type: integer }
     OptionInput:
       type: object
+      additionalProperties: false
       required: [text, isCorrect]
       properties:
-        text: { type: string }
+        text: { type: string, minLength: 1, maxLength: 500 }
         isCorrect: { type: boolean }
-        feedback: { type: string }
+        feedback: { type: [string, 'null'], maxLength: 1000 }
     QuestionInput:
-      type: object
-      required: [type, prompt, options]
-      properties:
-        type: { $ref: '#/components/schemas/QuestionType' }
-        prompt: { type: string }
-        topic: { type: string }
-        difficulty: { $ref: '#/components/schemas/Difficulty' }
-        options:
-          type: array
-          minItems: 2
-          maxItems: 8
-          items: { $ref: '#/components/schemas/OptionInput' }
-        explanation: { type: string }
-        points: { type: number, default: 1 }
-    AdminQuestion:
-      description: Admin-only shape — includes answer key
+      description: |
+        By `type`. Choice questions send 2–8 `options`; TRUE_FALSE sends `correctAnswer` and the
+        server creates the options "True" and "False". No ids, author or status are accepted.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, prompt, difficulty, options]
+          properties:
+            type: { type: string, enum: [SINGLE_CHOICE, MULTIPLE_CHOICE] }
+            prompt: { type: string, minLength: 1, maxLength: 2000 }
+            topic: { type: [string, 'null'], maxLength: 100 }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'], maxLength: 2000 }
+            options:
+              type: array
+              minItems: 2
+              maxItems: 8
+              items: { $ref: '#/components/schemas/OptionInput' }
+        - type: object
+          additionalProperties: false
+          required: [type, prompt, difficulty, correctAnswer]
+          properties:
+            type: { type: string, enum: [TRUE_FALSE] }
+            prompt: { type: string, minLength: 1, maxLength: 2000 }
+            topic: { type: [string, 'null'], maxLength: 100 }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'], maxLength: 2000 }
+            correctAnswer: { type: boolean }
+    QuestionRevisionInput:
+      description: '`QuestionInput` plus `baseRevision` (integer ≥ 1), the revision the editor started from.'
       allOf:
         - $ref: '#/components/schemas/QuestionInput'
         - type: object
+          required: [baseRevision]
           properties:
-            id: { $ref: '#/components/schemas/Id' }
-            bankId: { $ref: '#/components/schemas/Id' }
-            revision: { type: integer }
-            retired: { type: boolean }
-            options:
-              type: array
-              items:
-                allOf:
-                  - $ref: '#/components/schemas/OptionInput'
-                  - type: object
-                    properties:
-                      id: { $ref: '#/components/schemas/Id' }
+            baseRevision: { type: integer, minimum: 1 }
+    AdminQuestion:
+      description: Staff-only shape — includes the answer key. Never returned to learners.
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        bankId: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        revision: { type: integer, description: Current revision number }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+        type: { $ref: '#/components/schemas/QuestionType' }
+        prompt: { type: string }
+        topic: { type: [string, 'null'] }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        explanation: { type: [string, 'null'] }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              text: { type: string }
+              isCorrect: { type: boolean }
+              feedback: { type: [string, 'null'] }
+        createdBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        revisedBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        retiredAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     LearnerQuestion:
-      description: Learner shape — never contains isCorrect, feedback or explanation
+      description: |
+        Learner shape — never contains isCorrect, feedback, explanation, topic or difficulty.
+        Built by an allowlist mapper (backend `toLearnerQuestion`); no learner endpoint yet.
       type: object
       additionalProperties: false
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        revision: { type: integer }
         type: { $ref: '#/components/schemas/QuestionType' }
         prompt: { type: string }
         options:
@@ -2910,9 +3080,9 @@ components:
             type: object
             additionalProperties: false
             properties:
-              id: { $ref: '#/components/schemas/Id' }
+              id: { type: string }
               text: { type: string }
-        triesRemaining: { type: integer }
+        triesRemaining: { type: integer, description: Added by later quiz delivery (planned) }
     SelectionRule:
       type: object
       required: [bankId]
