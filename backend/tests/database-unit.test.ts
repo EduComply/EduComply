@@ -3,7 +3,13 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '../src/generated/prisma/client.js';
 import { hashIp } from '../src/modules/audit/infrastructure/auditRepository.js';
-import { DEFAULT_ROLE, isRoleName, ROLE_NAMES } from '../src/modules/users/domain/roles.js';
+import {
+  DEFAULT_ROLE,
+  isLegacyRoleName,
+  isRoleName,
+  isStoredRoleName,
+  ROLE_NAMES,
+} from '../src/modules/users/domain/roles.js';
 import { normaliseEmail } from '../src/modules/users/infrastructure/userRepository.js';
 import { parseEnv } from '../src/config/env.js';
 import { withVerifiedTls } from '../src/shared/infrastructure/database/sslmode.js';
@@ -67,11 +73,19 @@ describe('environment validation for database URLs', () => {
 });
 
 describe('domain helpers', () => {
-  it('defines the three Sprint 1 roles with LEARNER as default', () => {
-    expect(ROLE_NAMES).toEqual(['LEARNER', 'ADMIN', 'REVIEWER']);
+  it('defines the four assignable roles with LEARNER as default', () => {
+    expect(ROLE_NAMES).toEqual(['ADMIN', 'TEACHER', 'COURSE_CREATOR', 'LEARNER']);
     expect(DEFAULT_ROLE).toBe('LEARNER');
     expect(isRoleName('ADMIN')).toBe(true);
+    expect(isRoleName('COURSE_CREATOR')).toBe(true);
     expect(isRoleName('admin')).toBe(false);
+  });
+
+  it('keeps REVIEWER only as a legacy, non-assignable role (AUDITOR never existed)', () => {
+    expect(isRoleName('REVIEWER')).toBe(false);
+    expect(isLegacyRoleName('REVIEWER')).toBe(true);
+    expect(isStoredRoleName('REVIEWER')).toBe(true);
+    expect(isStoredRoleName('AUDITOR')).toBe(false);
   });
 
   it('normalises emails', () => {

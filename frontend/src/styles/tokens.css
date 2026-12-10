@@ -80,6 +80,37 @@
   --ec-blue-50: #eff6ff;
   --ec-navy-800: #1e3a8a;
 
+  /* ── Staff portals (Admin 343:3, Teacher 314:2, Course Creator 355:3) ──
+     Sampled from the rendered Figma frames (the file defines no variables or styles). */
+  --ec-staff-sidebar-bg: #ffffff;
+  --ec-staff-accent: #3478c0; /* active nav bar, primary buttons, role chip text */
+  --ec-staff-active-bg: #eaf4ff; /* active nav item, role chip */
+  --ec-staff-title: #173b78; /* page and card titles */
+  --ec-staff-text: #1e293b;
+  --ec-staff-border: #e5ebf2;
+  --ec-staff-canvas: #f7f9fc;
+  --ec-staff-danger: #dc2626; /* Log out */
+  --ec-staff-logo-bg: #173b78; /* Logo Tile */
+  --ec-staff-icon-bg: #e6eef7; /* stat card icon square */
+  --ec-staff-avatar-bg: #ccfbf1;
+  --ec-staff-avatar-text: #0f766e;
+
+  /* Role chips (Admin / Access Control matrix header) */
+  --ec-role-admin-bg: #eaf4ff;
+  --ec-role-admin-text: #2563aa;
+  --ec-role-teacher-bg: #f3e8ff;
+  --ec-role-teacher-text: #7e22ce;
+  --ec-role-creator-bg: #ccfbf1;
+  --ec-role-creator-text: #0f766e;
+  --ec-role-learner-bg: #ffedd5;
+  --ec-role-learner-text: #9a3412;
+
+  /* Permission matrix states */
+  --ec-allowed-bg: #dcfce7;
+  --ec-allowed-icon: #2fae5f;
+  --ec-restricted-bg: #f1f5f9;
+  --ec-restricted-icon: #94a3b8;
+
   /* ── Typography (Inter, self-hosted via @fontsource/inter) ─────── */
   --ec-font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
   --ec-text-xs: 0.75rem; /* 12 */

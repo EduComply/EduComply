@@ -345,17 +345,30 @@ describe('role-based authorization', () => {
       .patch(`/api/v1/users/${asLearner.userId}/roles`)
       .set('Cookie', asAdmin.cookie)
       .set('X-CSRF-Token', asAdmin.csrf)
-      .send({ roles: ['REVIEWER'], reason: 'Sprint 1 reviewer' });
+      .send({ roles: ['TEACHER'], reason: 'Wellbeing teacher' });
     expect(res.status).toBe(200);
-    expect(res.body.roles).toEqual(['REVIEWER']);
+    expect(res.body.roles).toEqual(['TEACHER']);
     expect(ctx.users.audit.at(-1)).toMatchObject({
       action: 'user.role_changed',
       actorId: asAdmin.userId,
-      metadata: { from: 'LEARNER', to: 'REVIEWER' },
+      metadata: { from: 'LEARNER', to: 'TEACHER' },
     });
   });
 
-  it('users cannot assign themselves ADMIN or REVIEWER', async () => {
+  it('the legacy REVIEWER role can no longer be assigned (400), but existing holders keep access', async () => {
+    const { ctx, asAdmin, asLearner, asReviewer } = await setup();
+    const res = await request(ctx.app)
+      .patch(`/api/v1/users/${asLearner.userId}/roles`)
+      .set('Cookie', asAdmin.cookie)
+      .set('X-CSRF-Token', asAdmin.csrf)
+      .send({ roles: ['REVIEWER'], reason: 'legacy role grant' });
+    expect(res.status).toBe(400);
+    expect(ctx.users.users.get(asLearner.userId)!.role).toBe('LEARNER');
+    const me = await get(ctx, '/api/v1/me', asReviewer.cookie);
+    expect(me.body).toMatchObject({ roles: ['REVIEWER'], portals: ['admin'] });
+  });
+
+  it('users cannot assign themselves ADMIN or another role', async () => {
     const { ctx, asLearner, asAdmin } = await setup();
     const self = await request(ctx.app)
       .patch(`/api/v1/users/${asLearner.userId}/roles`)
@@ -380,7 +393,7 @@ describe('role-based authorization', () => {
       .patch(`/api/v1/users/${asLearner.userId}/roles`)
       .set('Cookie', asAdmin.cookie)
       .set('X-CSRF-Token', asAdmin.csrf)
-      .send({ roles: ['ADMIN', 'REVIEWER'], reason: 'x', extra: true });
+      .send({ roles: ['ADMIN', 'TEACHER'], reason: 'x', extra: true });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_FAILED');
   });
@@ -395,7 +408,7 @@ describe('CSRF protection', () => {
       const req = request(ctx.app)
         .patch(`/api/v1/users/${target.userId}/roles`)
         .set('Cookie', admin.cookie)
-        .send({ roles: ['REVIEWER'], reason: 'csrf test' });
+        .send({ roles: ['TEACHER'], reason: 'csrf test' });
       const res = await (token ? req.set('X-CSRF-Token', token) : req);
       expect(res.status).toBe(403);
       expect(res.body.code).toBe('CSRF_INVALID');

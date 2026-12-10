@@ -1,35 +1,46 @@
 /**
  * Which portal a signed-in user may open and where they land after sign-in. Decided on the
- * server from the user's roles in the database (never from the IdP, email or the browser);
- * the frontend only renders what GET /me reports, and every admin API enforces its own role.
+ * server from the user's role in the database (never from the IdP, email or the browser);
+ * the frontend only renders what GET /me reports, and every API enforces its own policy.
  *
- * Landing priority when several roles apply (documented in README → Authentication):
- *   ADMIN → /admin/dashboard, REVIEWER → /admin/dashboard, LEARNER → /learner/dashboard.
+ *   ADMIN          → /admin/dashboard
+ *   TEACHER        → /teacher/dashboard
+ *   COURSE_CREATOR → /creator/dashboard
+ *   LEARNER        → /learner/dashboard
+ *   REVIEWER (legacy, Sprint 1) → /admin/dashboard (read-only pages only)
+ *
+ * One role per user (ER), so the priority list only matters for the `roles` array shape.
  */
-export type Portal = 'admin' | 'learner';
+export type Portal = 'admin' | 'teacher' | 'creator' | 'learner';
 
-/** Roles that may open each portal (the admin portal further restricts pages per role). */
+export const PORTALS: readonly Portal[] = ['admin', 'teacher', 'creator', 'learner'];
+
+/** Roles that may open each portal (pages inside a portal may restrict further). */
 const PORTAL_ROLES: Record<Portal, readonly string[]> = {
   admin: ['ADMIN', 'REVIEWER'],
+  teacher: ['TEACHER'],
+  creator: ['COURSE_CREATOR'],
   learner: ['LEARNER'],
 };
 
 const PORTAL_HOME: Record<Portal, string> = {
   admin: '/admin/dashboard',
+  teacher: '/teacher/dashboard',
+  creator: '/creator/dashboard',
   learner: '/learner/dashboard',
 };
 
 /** Highest-priority role first. */
 const LANDING_PRIORITY: ReadonlyArray<{ role: string; portal: Portal }> = [
   { role: 'ADMIN', portal: 'admin' },
+  { role: 'TEACHER', portal: 'teacher' },
+  { role: 'COURSE_CREATOR', portal: 'creator' },
   { role: 'REVIEWER', portal: 'admin' },
   { role: 'LEARNER', portal: 'learner' },
 ];
 
 export function portalsFor(roles: readonly string[]): Portal[] {
-  return (Object.keys(PORTAL_ROLES) as Portal[]).filter((p) =>
-    PORTAL_ROLES[p].some((r) => roles.includes(r)),
-  );
+  return PORTALS.filter((p) => PORTAL_ROLES[p].some((r) => roles.includes(r)));
 }
 
 /** Default page after sign-in; "/" (the public landing page) for a user without any role. */
@@ -41,7 +52,7 @@ export function homePathFor(roles: readonly string[]): string {
 /** Portal a (sanitised, same-origin) path belongs to, or null for public pages. */
 export function portalOfPath(path: string): Portal | null {
   const pathname = path.split(/[?#]/, 1)[0] ?? '';
-  for (const portal of Object.keys(PORTAL_ROLES) as Portal[]) {
+  for (const portal of PORTALS) {
     if (pathname === `/${portal}` || pathname.startsWith(`/${portal}/`)) return portal;
   }
   return null;

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import type { Role } from '@/auth/session';
+import { ROLE_LABELS, type Role } from '@/auth/session';
 import { Icon } from '@/components/icons';
 
 export function RoleBadge({ role }: { role: Role }) {
-  return <span className={`pill role-${role.toLowerCase()}`}>{role}</span>;
+  return <span className={`pill role-${role.toLowerCase()}`}>{ROLE_LABELS[role]}</span>;
 }
 
 export function AccountStatus({ active }: { active: boolean }) {
@@ -51,7 +51,9 @@ export function ConfirmDialog({
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    cancelButton.current?.focus();
+    // A form field inside the dialog (e.g. a required reason) gets focus first.
+    const field = dialog.current?.querySelector<HTMLElement>('input, textarea, select');
+    (field ?? cancelButton.current)?.focus();
     return () => opener?.focus?.();
   }, []);
 
@@ -61,7 +63,9 @@ export function ConfirmDialog({
       onCancel();
     }
     if (e.key === 'Tab' && dialog.current) {
-      const focusable = dialog.current.querySelectorAll<HTMLElement>('button:not([disabled])');
+      const focusable = dialog.current.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
+      );
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (e.shiftKey && document.activeElement === first) {

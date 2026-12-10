@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EduComply API
-  version: 1.0.0
+  version: 1.1.0
   summary: Institutional video training and interactive assessment platform
   description: |
     REST API for the EduComply modular monolith (Node.js, Express, Clean Architecture).
@@ -12,6 +12,22 @@ info:
     * Lists use cursor pagination: `?limit=&cursor=` returning `{ data, page }`.
     * Evidence-creating POSTs accept `Idempotency-Key`.
     * Editable admin resources return `ETag`; updates send `If-Match`.
+
+    **Authorization (v1.1, Phase 1–2).** Four application roles — ADMIN, TEACHER,
+    COURSE_CREATOR, LEARNER — one per user; REVIEWER is a legacy, non-assignable Sprint 1 role.
+    `x-roles` lists the roles that can ever reach an operation; `x-authorization` names the
+    central policy (backend `modules/access/domain/policies.ts`) that also checks ownership,
+    delegated scope, an effective access entitlement and account status. Out-of-scope course
+    resources answer `404 NOT_FOUND`; in-scope but not permitted answer `403`.
+    `x-implementation` marks what exists today: `phase-1`, `phase-2` or `planned` (absent).
+
+    **Changelog 1.0.0 → 1.1.0.** Role enum: TEACHER and COURSE_CREATOR added, AUDITOR removed
+    (never implemented), REVIEWER legacy. Course authoring moved from ADMIN to course owners
+    (Teachers / Independent Course Creators). New: `/roles`, `/users/{id}/status`,
+    `/me/permissions`, `/me/entitlements`, entitlement management, creator permissions,
+    modules and `/course-creators`. `Course` gains `ownerId`, `createdById`, `courseCode`;
+    `CourseStatus` ACTIVE → PUBLISHED. Removing AUDITOR and moving course authoring away from
+    ADMIN change only *planned* operations (none were implemented), so they stay in `/api/v1`.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local Docker Compose
@@ -25,6 +41,7 @@ security:
 tags:
   - name: Auth
   - name: Users
+  - name: Access
   - name: Courses
   - name: Videos
   - name: QuestionBanks
@@ -120,7 +137,8 @@ paths:
     get:
       tags: [Users]
       operationId: getMe
-      summary: Current user, roles, CSRF token and consent state
+      summary: Current user, roles, portals, CSRF token and consent state
+      x-implementation: phase-1
       responses:
         '200':
           description: Current user
@@ -208,9 +226,11 @@ paths:
       operationId: listUsers
       summary: Search users
       x-roles: [ADMIN]
+      x-implementation: phase-1
       parameters:
         - { name: q, in: query, schema: { type: string }, description: Name or email contains }
         - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive] } }
         - { name: group, in: query, schema: { type: string } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
@@ -254,9 +274,15 @@ paths:
     patch:
       tags: [Users]
       operationId: updateUserRoles
-      summary: Change a user's roles (audited)
+      summary: Change a user's role (audited)
+      description: |
+        Exactly one assignable role per user. Administrators cannot change their own role; the
+        last active ADMIN cannot be demoted (409 LAST_ADMIN, safe under concurrency). Leaving
+        TEACHER / COURSE_CREATOR revokes that user's open access entitlements and delegated
+        Course Creator permissions in the same transaction.
       x-roles: [ADMIN]
-      x-audit: USER_ROLES_CHANGED
+      x-audit: user.role_changed
+      x-implementation: phase-1
       parameters:
         - { $ref: '#/components/parameters/UserId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -271,7 +297,8 @@ paths:
                 roles:
                   type: array
                   minItems: 1
-                  items: { $ref: '#/components/schemas/Role' }
+                  maxItems: 1
+                  items: { $ref: '#/components/schemas/AssignableRole' }
                 reason: { $ref: '#/components/schemas/Reason' }
       responses:
         '200':
@@ -281,19 +308,439 @@ paths:
               schema: { $ref: '#/components/schemas/User' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /users/{userId}/status:
+    patch:
+      tags: [Users]
+      operationId: updateUserStatus
+      summary: Activate or deactivate an account (audited)
+      description: |
+        Deactivation blocks sign-in and every API call from the next request (sessions are
+        re-authorized against PostgreSQL). It is reversible and revokes nothing: role,
+        entitlements and delegated permissions apply again after reactivation. Administrators
+        cannot deactivate themselves; the last active ADMIN cannot be deactivated.
+      x-roles: [ADMIN]
+      x-audit: user.activated | user.deactivated
+      x-implementation: phase-1
+      parameters:
+        - { $ref: '#/components/parameters/UserId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [isActive, reason]
+              properties:
+                isActive: { type: boolean }
+                reason: { $ref: '#/components/schemas/Reason' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /roles:
+    get:
+      tags: [Users]
+      operationId: listRoles
+      summary: Role catalogue (assignable roles and legacy roles)
+      x-roles: [ADMIN]
+      x-implementation: phase-1
+      responses:
+        '200':
+          description: Roles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/RoleInfo' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ───────────────────────────── Access (Phase 2) ─────────────────────────────
+  /me/permissions:
+    get:
+      tags: [Access]
+      operationId: getMyPermissions
+      summary: Effective permissions of the signed-in user
+      description: |
+        Computed on every request from PostgreSQL (role, account status, entitlement validity at
+        server time, active delegated grants). Never trust this in the browser for security; the
+        API enforces the same policies on every call.
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Effective permissions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EffectivePermissions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/entitlements:
+    get:
+      tags: [Access]
+      operationId: listMyEntitlements
+      summary: The signed-in user's access entitlement history
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Entitlements, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AccessEntitlement' }
+  /entitlements:
+    get:
+      tags: [Access]
+      operationId: listEntitlements
+      summary: Search access entitlements
+      x-roles: [ADMIN]
+      x-authorization: entitlement.manage
+      x-implementation: phase-2
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/EntitlementStatus' } }
+        - { name: userId, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Entitlements, newest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/AccessEntitlement' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /users/{userId}/entitlements:
+    parameters: [{ $ref: '#/components/parameters/UserId' }]
+    get:
+      tags: [Access]
+      operationId: listUserEntitlements
+      summary: A user's entitlement history
+      x-roles: [ADMIN]
+      x-authorization: entitlement.manage
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Entitlements, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AccessEntitlement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Access]
+      operationId: authorizeEntitlement
+      summary: Authorize course creation / publishing for a Teacher or Course Creator
+      description: |
+        An Admin authorization record — not a payment. `activate: true` creates an ACTIVE
+        entitlement (effective from `validFrom`); `false` creates a PENDING one to activate later
+        (e.g. once a future payment is verified). At most one PENDING or ACTIVE entitlement per
+        user (409 ENTITLEMENT_EXISTS); an ACTIVE one whose `expiresAt` has passed is marked
+        EXPIRED first. Only TEACHER and COURSE_CREATOR accounts are eligible (422).
+      x-roles: [ADMIN]
+      x-authorization: entitlement.manage
+      x-audit: entitlement.granted
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EntitlementInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessEntitlement' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /entitlements/{entitlementId}/activate:
+    post:
+      tags: [Access]
+      operationId: activateEntitlement
+      summary: Activate a PENDING entitlement
+      description: |
+        The application-layer activation boundary. Today only an Admin (source
+        ADMIN_AUTHORIZATION) can call it; the future payment module will call the same use case
+        with a verified payment reference instead of an Admin request.
+      x-roles: [ADMIN]
+      x-authorization: entitlement.manage
+      x-audit: entitlement.activated
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/EntitlementId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Activated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessEntitlement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /entitlements/{entitlementId}/revoke:
+    post:
+      tags: [Access]
+      operationId: revokeEntitlement
+      summary: Revoke a PENDING or ACTIVE entitlement (never touches delegated permissions)
+      x-roles: [ADMIN]
+      x-authorization: entitlement.manage
+      x-audit: entitlement.revoked
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/EntitlementId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessEntitlement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /course-creators:
+    get:
+      tags: [Access]
+      operationId: searchCourseCreators
+      summary: Minimal directory of active Course Creators (to grant delegated access)
+      description: Returns id, display name and email only — no other personal data.
+      x-roles: [TEACHER]
+      x-authorization: delegation.directory
+      x-implementation: phase-2
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Course Creators
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserSummary' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /courses/{courseId}/creator-permissions:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [Access]
+      operationId: listCreatorPermissions
+      summary: Delegated Course Creator permissions on a course (owner Teacher)
+      x-roles: [TEACHER]
+      x-authorization: delegation.view
+      x-implementation: phase-2
+      parameters:
+        - { name: includeRevoked, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: Permissions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CreatorPermission' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Access]
+      operationId: grantCreatorPermission
+      summary: Delegate content work on an owned course to a Course Creator
+      description: |
+        Owner TEACHER with an effective entitlement only. ENTIRE_COURSE covers every module of
+        every version, now and in future. SELECTED_MODULES is pinned to one course version and
+        needs at least one module of that version; it never extends to newly created modules or
+        to new versions. One active grant per Course Creator and course (409
+        PERMISSION_EXISTS — update it instead). `canView` is required by every grant.
+      x-roles: [TEACHER]
+      x-authorization: delegation.manage
+      x-audit: creator_permission.granted
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatorPermissionInput' }
+      responses:
+        '201':
+          description: Granted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatorPermission' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /creator-permissions/{permissionId}:
+    patch:
+      tags: [Access]
+      operationId: updateCreatorPermission
+      summary: Change scope or permitted actions (supersedes the grant; history kept)
+      x-roles: [TEACHER]
+      x-authorization: delegation.manage
+      x-audit: creator_permission.updated
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/PermissionId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatorPermissionUpdate' }
+      responses:
+        '200':
+          description: The new active grant (the old one is revoked as SUPERSEDED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatorPermission' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /creator-permissions/{permissionId}/revoke:
+    post:
+      tags: [Access]
+      operationId: revokeCreatorPermission
+      summary: Revoke a delegated grant (effective on the next request)
+      description: The owner Teacher can always revoke, even without an effective entitlement.
+      x-roles: [TEACHER]
+      x-authorization: delegation.revoke
+      x-audit: creator_permission.revoked
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/PermissionId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReasonBody' }
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatorPermission' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /me/creator-permissions:
+    get:
+      tags: [Access]
+      operationId: listMyDelegatedAccess
+      summary: Course Creator — active delegated grants with course and module titles
+      x-roles: [COURSE_CREATOR]
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Active grants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CreatorPermission' }
+  /me/granted-creator-permissions:
+    get:
+      tags: [Access]
+      operationId: listGrantedCreatorPermissions
+      summary: Teacher — active grants across the Teacher's own courses
+      x-roles: [TEACHER]
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Active grants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CreatorPermission' }
+  /courses/{courseId}/versions/{versionId}/modules:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/VersionId' }
+    post:
+      tags: [Courses]
+      operationId: createModule
+      summary: Add a module to a DRAFT version (appended at the end)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.create
+      x-audit: module.created
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModuleInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Module' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   # ───────────────────────────── Courses ─────────────────────────────
   /courses:
     get:
       tags: [Courses]
       operationId: listCourses
-      summary: List courses (learners see only assigned, published courses)
+      summary: Courses the caller owns (Teachers, Course Creators)
+      description: |
+        Phase 2 returns only courses owned by the caller (scope filter applied in the query).
+        Delegated courses are listed by `/me/creator-permissions`. Learner course lists arrive
+        with enrolments (`/me/dashboard`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.list_owned
+      x-implementation: phase-2
       parameters:
-        - { name: status, in: query, schema: { $ref: '#/components/schemas/CourseStatus' } }
-        - { name: q, in: query, schema: { type: string } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
-        - { $ref: '#/components/parameters/Sort' }
       responses:
         '200':
           description: Courses
@@ -310,9 +757,14 @@ paths:
     post:
       tags: [Courses]
       operationId: createCourse
-      summary: Create a course (creates draft version 1)
-      x-roles: [ADMIN]
-      x-audit: COURSE_CREATED
+      summary: Create an owned course (creates draft version 1)
+      description: |
+        Requires an effective entitlement with `canCreateCourse`. The owner and creator are the
+        caller (assigned by the server; any owner in the body is rejected as an unknown field).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.create
+      x-audit: course.created
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -333,7 +785,10 @@ paths:
     get:
       tags: [Courses]
       operationId: getCourse
-      summary: Course metadata
+      summary: Course metadata with the caller's relationship (OWNER or DELEGATED)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
+      x-implementation: phase-2
       responses:
         '200':
           description: Course
@@ -346,7 +801,8 @@ paths:
       tags: [Courses]
       operationId: updateCourse
       summary: Update course metadata
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.update
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -367,7 +823,8 @@ paths:
       tags: [Courses]
       operationId: archiveCourse
       summary: Archive a course; enrolments become read-only
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.archive
       x-audit: COURSE_ARCHIVED
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
@@ -394,7 +851,9 @@ paths:
       tags: [Courses]
       operationId: listCourseVersions
       summary: List versions of a course
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
+      x-implementation: phase-2
       responses:
         '200':
           description: Versions
@@ -410,7 +869,8 @@ paths:
       tags: [Courses]
       operationId: createCourseVersion
       summary: Create a new draft version copied from the latest version
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: version.create
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '201':
@@ -426,7 +886,11 @@ paths:
     get:
       tags: [Courses]
       operationId: getCourseVersion
-      summary: Version with rules, videos and assessments
+      summary: Version with the modules visible to the caller
+      description: Delegated Course Creators with SELECTED_MODULES see only their modules.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
+      x-implementation: phase-2
       responses:
         '200':
           description: Version
@@ -438,7 +902,8 @@ paths:
       tags: [Courses]
       operationId: updateCourseVersion
       summary: Edit a draft version's rules (409 if published)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.update
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -460,7 +925,8 @@ paths:
       tags: [Courses]
       operationId: publishCourseVersion
       summary: Freeze the version; it becomes immutable
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.publish
       x-audit: COURSE_VERSION_PUBLISHED
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
@@ -479,7 +945,8 @@ paths:
       tags: [Videos]
       operationId: addVideo
       summary: Add a video to a draft version
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/VersionId' }
@@ -504,7 +971,8 @@ paths:
       tags: [Assessments]
       operationId: listAssessments
       summary: Final assessments for a version
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
       responses:
         '200':
           description: Assessments
@@ -520,7 +988,8 @@ paths:
       tags: [Assessments]
       operationId: createAssessment
       summary: Configure the final quiz for a draft version
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -542,7 +1011,8 @@ paths:
       tags: [Videos]
       operationId: getVideo
       summary: Video metadata
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
       responses:
         '200':
           description: Video
@@ -553,7 +1023,8 @@ paths:
       tags: [Videos]
       operationId: updateVideo
       summary: Update title, order or required watch percentage (draft only)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -573,7 +1044,8 @@ paths:
       tags: [Videos]
       operationId: deleteVideo
       summary: Remove a video from a draft version
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
@@ -583,7 +1055,8 @@ paths:
       tags: [Videos]
       operationId: createVideoUploadUrl
       summary: Presigned S3 multipart upload (MinIO locally)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters:
         - { $ref: '#/components/parameters/VideoId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -621,7 +1094,8 @@ paths:
       tags: [Videos]
       operationId: completeVideoUpload
       summary: Complete multipart upload and start processing
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters:
         - { $ref: '#/components/parameters/VideoId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -653,7 +1127,8 @@ paths:
       tags: [Videos]
       operationId: putCaptions
       summary: Upload WebVTT captions for a language
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
       parameters:
         - { $ref: '#/components/parameters/VideoId' }
         - { name: lang, in: path, required: true, schema: { type: string, example: en } }
@@ -672,7 +1147,8 @@ paths:
       tags: [Videos]
       operationId: listCheckpoints
       summary: Embedded quiz checkpoints for a video
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
       responses:
         '200':
           description: Checkpoints
@@ -688,7 +1164,8 @@ paths:
       tags: [Videos]
       operationId: createCheckpoint
       summary: Add an embedded checkpoint (draft version only)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -710,7 +1187,8 @@ paths:
       tags: [Videos]
       operationId: updateCheckpoint
       summary: Edit a checkpoint
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -728,7 +1206,8 @@ paths:
       tags: [Videos]
       operationId: deleteCheckpoint
       summary: Remove a checkpoint
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
@@ -740,7 +1219,8 @@ paths:
       tags: [QuestionBanks]
       operationId: listQuestionBanks
       summary: List question banks
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { $ref: '#/components/parameters/Limit' }
@@ -762,7 +1242,8 @@ paths:
       tags: [QuestionBanks]
       operationId: createQuestionBank
       summary: Create a question bank
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -781,7 +1262,8 @@ paths:
       tags: [QuestionBanks]
       operationId: getQuestionBank
       summary: Bank metadata with question counts by topic and difficulty
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       responses:
         '200':
           description: Bank
@@ -792,7 +1274,8 @@ paths:
       tags: [QuestionBanks]
       operationId: updateQuestionBank
       summary: Update bank metadata
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -811,7 +1294,8 @@ paths:
       tags: [QuestionBanks]
       operationId: deleteQuestionBank
       summary: Delete an unused bank (409 if referenced by a published version)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
@@ -822,7 +1306,8 @@ paths:
       tags: [QuestionBanks]
       operationId: listQuestions
       summary: List questions in a bank (admin view includes answer keys)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters:
         - { name: topic, in: query, schema: { type: string } }
         - { name: difficulty, in: query, schema: { $ref: '#/components/schemas/Difficulty' } }
@@ -846,7 +1331,8 @@ paths:
       tags: [QuestionBanks]
       operationId: createQuestion
       summary: Add a question
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -866,7 +1352,8 @@ paths:
       tags: [QuestionBanks]
       operationId: getQuestion
       summary: Question with options, answer key and feedback
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       responses:
         '200':
           description: Question
@@ -877,7 +1364,8 @@ paths:
       tags: [QuestionBanks]
       operationId: updateQuestion
       summary: Edit a question (creates a new question revision; published versions keep the old one)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -896,7 +1384,8 @@ paths:
       tags: [QuestionBanks]
       operationId: deleteQuestion
       summary: Retire a question (soft delete)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Retired }
@@ -908,7 +1397,8 @@ paths:
       tags: [Assessments]
       operationId: getAssessment
       summary: Assessment configuration
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
       responses:
         '200':
           description: Assessment
@@ -919,7 +1409,8 @@ paths:
       tags: [Assessments]
       operationId: updateAssessment
       summary: Edit a draft assessment
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -942,7 +1433,8 @@ paths:
       tags: [Enrolments]
       operationId: listEnrolments
       summary: Filter enrolments
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [TEACHER, COURSE_CREATOR, ADMIN]
+      x-authorization: learner.progress.view
       parameters:
         - { name: courseId, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { name: userId, in: query, schema: { $ref: '#/components/schemas/Id' } }
@@ -969,7 +1461,8 @@ paths:
       tags: [Enrolments]
       operationId: createEnrolments
       summary: Assign users or groups to a course
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
       x-audit: ENROLMENTS_CREATED
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
@@ -1006,7 +1499,8 @@ paths:
       tags: [Enrolments]
       operationId: bulkEnrolCsv
       summary: CSV bulk enrolment (conditional enhancement, FR16)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1043,7 +1537,8 @@ paths:
       tags: [Enrolments]
       operationId: getEnrolment
       summary: Enrolment with progress, attempts and flags
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [TEACHER, COURSE_CREATOR, ADMIN]
+      x-authorization: learner.progress.view
       responses:
         '200':
           description: Enrolment
@@ -1054,7 +1549,8 @@ paths:
       tags: [Enrolments]
       operationId: updateEnrolment
       summary: Change due date or override status (audited, reason required)
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
       x-audit: ENROLMENT_UPDATED
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -1082,7 +1578,8 @@ paths:
       tags: [Enrolments]
       operationId: withdrawEnrolment
       summary: Withdraw an enrolment
-      x-roles: [ADMIN]
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
       x-audit: ENROLMENT_WITHDRAWN
       parameters:
         - { $ref: '#/components/parameters/EnrolmentId' }
@@ -1423,6 +1920,7 @@ paths:
       operationId: listFlags
       summary: Review queue
       x-roles: [ADMIN, REVIEWER]
+      x-authorization: monitoring.review
       parameters:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/FlagStatus' } }
         - { name: type, in: query, schema: { $ref: '#/components/schemas/FlagType' } }
@@ -1451,6 +1949,7 @@ paths:
       operationId: getFlag
       summary: Flag with evidence summary and timeline
       x-roles: [ADMIN, REVIEWER]
+      x-authorization: monitoring.review
       parameters: [{ $ref: '#/components/parameters/FlagId' }]
       responses:
         '200':
@@ -1464,6 +1963,7 @@ paths:
       operationId: reviewFlag
       summary: Record a human review decision (FR09)
       x-roles: [ADMIN, REVIEWER]
+      x-authorization: monitoring.review
       x-audit: FLAG_REVIEWED
       parameters:
         - { $ref: '#/components/parameters/FlagId' }
@@ -1516,7 +2016,8 @@ paths:
       tags: [Certificates]
       operationId: listCertificates
       summary: Search issued certificates
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN]
+      x-authorization: certificate.manage
       parameters:
         - { name: courseId, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { name: userId, in: query, schema: { $ref: '#/components/schemas/Id' } }
@@ -1564,6 +2065,7 @@ paths:
       operationId: revokeCertificate
       summary: Revoke a certificate
       x-roles: [ADMIN]
+      x-authorization: certificate.manage
       x-audit: CERTIFICATE_REVOKED
       parameters:
         - { $ref: '#/components/parameters/CertificateId' }
@@ -1632,7 +2134,8 @@ paths:
       tags: [Reports]
       operationId: getComplianceReport
       summary: Enrolment status by course, group and date range (FR13)
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: report.compliance
       parameters:
         - { $ref: '#/components/parameters/ReportCourseId' }
         - { $ref: '#/components/parameters/ReportGroup' }
@@ -1666,7 +2169,8 @@ paths:
       tags: [Reports]
       operationId: getAssessmentReport
       summary: Attempt and score summaries
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: report.compliance
       parameters:
         - { $ref: '#/components/parameters/ReportCourseId' }
         - { $ref: '#/components/parameters/ReportFrom' }
@@ -1694,7 +2198,8 @@ paths:
       tags: [Reports]
       operationId: getMonitoringReport
       summary: Flag counts and outcomes, technical interruptions vs absence
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: report.compliance
       parameters:
         - { $ref: '#/components/parameters/ReportCourseId' }
         - { $ref: '#/components/parameters/ReportFrom' }
@@ -1723,7 +2228,8 @@ paths:
       tags: [Reports]
       operationId: createReportExport
       summary: Start a CSV or PDF export job
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: report.compliance
       x-audit: REPORT_EXPORTED
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
@@ -1751,7 +2257,8 @@ paths:
       tags: [Reports]
       operationId: getReportExport
       summary: Export job status and download URL when ready
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: report.compliance
       parameters:
         - { name: exportId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       responses:
@@ -1767,7 +2274,8 @@ paths:
       tags: [Audit]
       operationId: listAuditEvents
       summary: Query the append-only audit log (FR14)
-      x-roles: [ADMIN, AUDITOR]
+      x-roles: [ADMIN, REVIEWER]
+      x-authorization: audit.view
       parameters:
         - { name: actorId, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { name: action, in: query, schema: { type: string } }
@@ -1860,6 +2368,8 @@ components:
     AttemptId: { name: attemptId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     FlagId: { name: flagId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CertificateId: { name: certificateId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    EntitlementId: { name: entitlementId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    PermissionId: { name: permissionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     ReportCourseId: { name: courseId, in: query, schema: { $ref: '#/components/schemas/Id' } }
     ReportGroup: { name: group, in: query, schema: { type: string } }
     ReportFrom: { name: from, in: query, schema: { type: string, format: date } }
@@ -1949,6 +2459,15 @@ components:
             - ATTEMPT_EXPIRED
             - COMPLETION_RULES_UNMET
             - RATE_LIMITED
+            - LAST_ADMIN
+            - SELF_ROLE_CHANGE
+            - SELF_DEACTIVATION
+            - ENTITLEMENT_REQUIRED
+            - ENTITLEMENT_EXISTS
+            - ENTITLEMENT_NOT_ELIGIBLE
+            - PERMISSION_EXISTS
+            - INVALID_SCOPE
+            - VERSION_NOT_EDITABLE
         detail: { type: string }
         instance: { type: string }
         requestId: { type: string }
@@ -1974,7 +2493,27 @@ components:
     # ── Users ──
     Role:
       type: string
-      enum: [LEARNER, ADMIN, REVIEWER, AUDITOR]
+      description: Stored role. REVIEWER is legacy (Sprint 1) and can no longer be assigned.
+      enum: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER, REVIEWER]
+    AssignableRole:
+      type: string
+      enum: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER]
+    RoleInfo:
+      type: object
+      properties:
+        name: { $ref: '#/components/schemas/Role' }
+        description: { type: string }
+        assignable: { type: boolean }
+        legacy: { type: boolean }
+    Portal:
+      type: string
+      enum: [admin, teacher, creator, learner]
+    UserSummary:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        displayName: { type: string }
+        email: { type: string, format: email }
     User:
       allOf:
         - $ref: '#/components/schemas/Timestamps'
@@ -1990,7 +2529,13 @@ components:
               items: { type: string }
             roles:
               type: array
+              maxItems: 1
               items: { $ref: '#/components/schemas/Role' }
+            userType:
+              type: string
+              enum: [STUDENT, STAFF]
+              description: Institutional affiliation only — never an authorization role
+            isActive: { type: boolean }
             lastLoginAt: { type: [string, 'null'], format: date-time }
     Preferences:
       type: object
@@ -2007,19 +2552,28 @@ components:
         - type: object
           properties:
             csrfToken: { type: string }
+            portals:
+              type: array
+              items: { $ref: '#/components/schemas/Portal' }
+            homePath: { type: string, example: /teacher/dashboard }
             preferences: { $ref: '#/components/schemas/Preferences' }
             monitoringNoticeAcceptedVersion: { type: [string, 'null'] }
 
     # ── Courses ──
     CourseStatus:
       type: string
-      enum: [DRAFT, ACTIVE, ARCHIVED]
+      enum: [DRAFT, PUBLISHED, ARCHIVED]
     CourseInput:
       type: object
       required: [title]
+      additionalProperties: false
       properties:
         title: { type: string, maxLength: 200 }
-        code: { type: string, maxLength: 32, example: ITSEC-101 }
+        courseCode:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9-]{2,19}$'
+          description: Optional; generated by the server when omitted
+          example: ITSEC-101
         description: { type: string, maxLength: 5000 }
         category: { type: string, example: IT security }
         seriesId: { $ref: '#/components/schemas/Id' }
@@ -2030,7 +2584,17 @@ components:
         - type: object
           properties:
             id: { $ref: '#/components/schemas/Id' }
+            ownerId: { $ref: '#/components/schemas/Id', readOnly: true }
+            createdById: { $ref: '#/components/schemas/Id', readOnly: true }
+            owner: { $ref: '#/components/schemas/UserSummary' }
             status: { $ref: '#/components/schemas/CourseStatus' }
+            access:
+              type: object
+              readOnly: true
+              description: The caller's relationship to the course
+              properties:
+                relation: { type: string, enum: [OWNER, DELEGATED] }
+                permission: { $ref: '#/components/schemas/CreatorPermission' }
             currentVersionId: { $ref: '#/components/schemas/Id' }
             draftVersionId: { type: [string, 'null'], format: uuid }
     CourseVersionRules:
@@ -2064,7 +2628,12 @@ components:
             id: { $ref: '#/components/schemas/Id' }
             courseId: { $ref: '#/components/schemas/Id' }
             number: { type: integer }
-            status: { type: string, enum: [DRAFT, PUBLISHED, RETIRED] }
+            title: { type: string }
+            status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+            createdById: { $ref: '#/components/schemas/Id' }
+            modules:
+              type: array
+              items: { $ref: '#/components/schemas/Module' }
             publishedAt: { type: [string, 'null'], format: date-time }
             contentHash: { type: [string, 'null'], description: SHA-256 of frozen content and rules }
             videos:
@@ -2073,6 +2642,149 @@ components:
             assessmentIds:
               type: array
               items: { $ref: '#/components/schemas/Id' }
+
+    # ── Modules, delegation and entitlements (Phase 2) ──
+    ModuleInput:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+    Module:
+      allOf:
+        - $ref: '#/components/schemas/ModuleInput'
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseVersionId: { $ref: '#/components/schemas/Id' }
+            sequenceOrder: { type: integer, minimum: 1 }
+    ScopeType:
+      type: string
+      enum: [ENTIRE_COURSE, SELECTED_MODULES]
+    CreatorPermissionFlags:
+      type: object
+      required: [canView, canEditVideos, canEditQuizzes, canSubmit]
+      properties:
+        canView: { type: boolean, const: true, description: Every grant includes view }
+        canEditVideos: { type: boolean }
+        canEditQuizzes: { type: boolean }
+        canSubmit: { type: boolean, description: Submit content for Teacher review }
+    CreatorPermissionUpdate:
+      allOf:
+        - $ref: '#/components/schemas/CreatorPermissionFlags'
+        - type: object
+          required: [scopeType]
+          properties:
+            scopeType: { $ref: '#/components/schemas/ScopeType' }
+            courseVersionId:
+              $ref: '#/components/schemas/Id'
+              description: Required for SELECTED_MODULES; the version the modules belong to
+            moduleIds:
+              type: array
+              minItems: 1
+              maxItems: 200
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/Id' }
+            reason: { type: string, maxLength: 500 }
+    CreatorPermissionInput:
+      allOf:
+        - $ref: '#/components/schemas/CreatorPermissionUpdate'
+        - type: object
+          required: [creatorId]
+          properties:
+            creatorId: { $ref: '#/components/schemas/Id' }
+    CreatorPermission:
+      allOf:
+        - $ref: '#/components/schemas/CreatorPermissionFlags'
+        - type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseId: { $ref: '#/components/schemas/Id' }
+            courseTitle: { type: string }
+            courseCode: { type: string }
+            courseStatus: { $ref: '#/components/schemas/CourseStatus' }
+            creator: { $ref: '#/components/schemas/UserSummary' }
+            grantedBy: { $ref: '#/components/schemas/UserSummary' }
+            scopeType: { $ref: '#/components/schemas/ScopeType' }
+            courseVersionId: { type: [string, 'null'], format: uuid }
+            modules:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { $ref: '#/components/schemas/Id' }
+                  title: { type: string }
+                  sequenceOrder: { type: integer }
+            status: { type: string, enum: [ACTIVE, REVOKED] }
+            grantedAt: { type: string, format: date-time }
+            revokedAt: { type: [string, 'null'], format: date-time }
+            revocationReason: { type: [string, 'null'] }
+            supersedesId: { type: [string, 'null'], format: uuid }
+    EntitlementStatus:
+      type: string
+      enum: [PENDING, ACTIVE, EXPIRED, REVOKED]
+    EntitlementInput:
+      type: object
+      additionalProperties: false
+      required: [canCreateCourse, canPublishCourse, activate, reason]
+      properties:
+        canCreateCourse: { type: boolean }
+        canPublishCourse: { type: boolean, description: Requires canCreateCourse }
+        activate: { type: boolean, description: true = ACTIVE now, false = PENDING }
+        validFrom: { type: string, format: date-time, description: Defaults to now }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        reason: { $ref: '#/components/schemas/Reason' }
+    AccessEntitlement:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        user: { $ref: '#/components/schemas/UserSummary' }
+        status: { $ref: '#/components/schemas/EntitlementStatus' }
+        effective:
+          type: boolean
+          description: Status ACTIVE, within its validity at server time, account active, eligible role
+        canCreateCourse: { type: boolean }
+        canPublishCourse: { type: boolean }
+        source:
+          type: string
+          enum: [ADMIN_AUTHORIZATION, DEVELOPMENT_FIXTURE]
+          description: Never a payment record; a future source PAYMENT_VERIFIED is reserved
+        validFrom: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        grantedAt: { type: string, format: date-time }
+        grantedBy: { oneOf: [{ $ref: '#/components/schemas/UserSummary' }, { type: 'null' }] }
+        activatedAt: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        revocationReason: { type: [string, 'null'] }
+    EffectivePermissions:
+      type: object
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+        accountActive: { type: boolean }
+        capabilities:
+          type: array
+          description: System-level actions allowed (e.g. user.manage, course.create)
+          items: { type: string }
+        entitlement:
+          type: object
+          properties:
+            status: { type: string, enum: [NONE, PENDING, ACTIVE, NOT_YET_VALID, EXPIRED, REVOKED] }
+            effective: { type: boolean }
+            canCreateCourse: { type: boolean }
+            canPublishCourse: { type: boolean }
+            validFrom: { type: [string, 'null'], format: date-time }
+            expiresAt: { type: [string, 'null'], format: date-time }
+        independentAccess: { type: boolean, description: COURSE_CREATOR with an effective entitlement }
+        delegatedCourseCount: { type: integer }
+        ownedCourseCount: { type: integer }
+    ReasonBody:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: '#/components/schemas/Reason' }
 
     # ── Videos ──
     VideoInput:

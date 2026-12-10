@@ -42,6 +42,9 @@ export function isConnectionFailure(err: unknown): boolean {
 
 /** Postgres error raised by the append-only audit trigger (SQLSTATE 42501). */
 const INSUFFICIENT_PRIVILEGE = '42501';
+/** Raised by Phase 2 CHECK constraints and integrity triggers. */
+const CHECK_VIOLATION = '23514';
+const RESTRICT_VIOLATION = '23001';
 
 /**
  * Maps database errors to RFC 9457 HTTP errors without exposing SQL, constraint
@@ -53,6 +56,14 @@ export function toHttpError(err: unknown): HttpError | undefined {
   }
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    // Integrity rules enforced by CHECK constraints and triggers (Phase 2 schema): the use
+    // cases validate first, so reaching one of these means a concurrent change or a bug.
+    const sqlState = databaseErrorCode(err);
+    if (sqlState === CHECK_VIOLATION || sqlState === RESTRICT_VIOLATION) {
+      return new HttpError(409, 'INTEGRITY_RULE', 'Conflict', {
+        detail: 'The change conflicts with a data integrity rule. Reload and try again.',
+      });
+    }
     switch (err.code) {
       case 'P2002':
         return new HttpError(409, 'CONFLICT', 'Conflict', {

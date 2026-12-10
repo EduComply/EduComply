@@ -1,8 +1,10 @@
+import type { Role } from '@/auth/session';
+
 export interface NavItem {
   /** Path relative to the portal root, e.g. "training" → /learner/training */
   path: string;
   label: string;
-  /** Sprint (proposal v1.1) in which the screen's data becomes real (backend APIs). */
+  /** Sprint / phase in which the screen's data becomes real (backend APIs). */
   sprint: number;
 }
 
@@ -29,28 +31,60 @@ export const learnerPageTitles: Array<{ pattern: RegExp; title: string }> = [
 
 /** Admin navigation item; `roles` limits who sees it (the API enforces the same rules). */
 export interface AdminNavItem extends NavItem {
-  roles: Array<'ADMIN' | 'REVIEWER'>;
+  roles: Array<Extract<Role, 'ADMIN' | 'REVIEWER'>>;
 }
 
 /**
- * Admin portal (not in Figma; built from the learner design system). ADMIN manages users
- * and content; REVIEWER sees monitoring, reports and the activity overview (API Design §4).
+ * Admin portal — Figma "EduComply — Admin Portal" (343:3): Dashboard, User Management,
+ * Role Management / Access Control, Activity Logs, Profile. ADMIN manages users, roles,
+ * account status and access entitlements; it does not author courses. The legacy REVIEWER
+ * role keeps its Sprint 1 read-only pages until the client decides on those accounts.
  */
 export const adminNav: AdminNavItem[] = [
   { path: 'dashboard', label: 'Dashboard', sprint: 1, roles: ['ADMIN', 'REVIEWER'] },
   { path: 'users', label: 'User Management', sprint: 1, roles: ['ADMIN'] },
+  { path: 'entitlements', label: 'Access Entitlements', sprint: 2, roles: ['ADMIN'] },
+  { path: 'access-control', label: 'Access Control', sprint: 2, roles: ['ADMIN'] },
   { path: 'learners', label: 'Learner Management', sprint: 1, roles: ['ADMIN'] },
-  { path: 'courses', label: 'Courses', sprint: 2, roles: ['ADMIN'] },
-  { path: 'videos', label: 'Videos', sprint: 3, roles: ['ADMIN'] },
-  { path: 'question-banks', label: 'Question Banks', sprint: 2, roles: ['ADMIN'] },
   { path: 'monitoring', label: 'Monitoring', sprint: 5, roles: ['ADMIN', 'REVIEWER'] },
   { path: 'certificates', label: 'Certificates', sprint: 5, roles: ['ADMIN'] },
+  { path: 'payments', label: 'Payments', sprint: 7, roles: ['ADMIN'] },
   { path: 'reports', label: 'Reports', sprint: 6, roles: ['ADMIN', 'REVIEWER'] },
-  { path: 'audit', label: 'Audit Events', sprint: 1, roles: ['ADMIN', 'REVIEWER'] },
+  { path: 'audit', label: 'Activity Logs', sprint: 1, roles: ['ADMIN', 'REVIEWER'] },
   { path: 'profile', label: 'Profile', sprint: 1, roles: ['ADMIN', 'REVIEWER'] },
 ];
 
 export const adminPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/admin\/users\/[^/]+$/, title: 'User details' },
   { pattern: /^\/admin\/profile$/, title: 'Administrator profile' },
+  { pattern: /^\/admin\/access-control$/, title: 'Access Control' },
+];
+
+/** Teacher portal — Figma "EduComply — Teacher Portal" (314:2) sidebar order. */
+export const teacherNav: NavItem[] = [
+  { path: 'dashboard', label: 'Dashboard', sprint: 1 },
+  { path: 'courses', label: 'My Courses', sprint: 2 },
+  { path: 'creators', label: 'Course Creators', sprint: 2 },
+  { path: 'assignments', label: 'Learner Assignments', sprint: 3 },
+  { path: 'progress', label: 'Learner Progress', sprint: 4 },
+  { path: 'assessments', label: 'Assessments & Results', sprint: 4 },
+  { path: 'profile', label: 'My Profile', sprint: 1 },
+];
+
+export const teacherPageTitles: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/teacher\/courses\/[^/]+$/, title: 'Course details' },
+];
+
+/** Course Creator portal — Figma "EduComply — Course Creator Portal" (355:3) sidebar order. */
+export const creatorNav: NavItem[] = [
+  { path: 'dashboard', label: 'Dashboard', sprint: 1 },
+  { path: 'assigned', label: 'My Assigned Courses', sprint: 2 },
+  { path: 'courses', label: 'My Own Courses', sprint: 2 },
+  { path: 'submissions', label: 'My Submissions', sprint: 3 },
+  { path: 'profile', label: 'My Profile', sprint: 1 },
+];
+
+export const creatorPageTitles: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/creator\/assigned\/[^/]+$/, title: 'Assigned course' },
+  { pattern: /^\/creator\/courses\/[^/]+$/, title: 'Course details' },
 ];

@@ -60,9 +60,13 @@ export function errorMessage(error: unknown): string {
       case 'SELF_ROLE_CHANGE':
         return 'You cannot change your own role. Ask another administrator.';
       case 'LAST_ADMIN':
-        return 'This is the last active administrator and cannot be demoted.';
+        return 'This is the last active administrator and cannot be demoted or deactivated.';
+      case 'SELF_DEACTIVATION':
+        return 'You cannot deactivate your own account.';
       case 'NOT_FOUND':
-        return 'The user was not found.';
+        return error.problem.detail ?? 'The requested item was not found.';
+      case 'ENTITLEMENT_REQUIRED':
+        return 'An active course creation entitlement is required. Contact an administrator.';
       case 'VALIDATION_FAILED':
         return error.problem.errors?.map((e) => e.message).join(' ') || 'Please check the form.';
       case 'RATE_LIMITED':

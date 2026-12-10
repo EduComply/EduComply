@@ -1,4 +1,4 @@
-import type { Role } from '@/auth/session';
+import { ASSIGNABLE_ROLES, type AssignableRole, type Role } from '@/auth/session';
 import { apiRequest, queryString } from '@/lib/api';
 
 /** User as returned by GET /users and GET /users/{id} (backend userView). */
@@ -36,10 +36,22 @@ export interface AuditEvent {
   ipHash: string | null;
 }
 
-export const ROLES: Role[] = ['LEARNER', 'ADMIN', 'REVIEWER'];
+/** Roles an administrator can assign (legacy REVIEWER is never offered). */
+export const ROLES: AssignableRole[] = ASSIGNABLE_ROLES;
+
+/** Roles that can be filtered on in the user list (assignable + legacy). */
+export const FILTER_ROLES: Role[] = [...ASSIGNABLE_ROLES, 'REVIEWER'];
+
+export type AccountStatusFilter = 'active' | 'inactive';
 
 export function listUsers(
-  params: { q?: string; role?: Role; limit?: number; cursor?: string },
+  params: {
+    q?: string;
+    role?: Role;
+    status?: AccountStatusFilter;
+    limit?: number;
+    cursor?: string;
+  },
   signal?: AbortSignal,
 ): Promise<Page<AdminUser>> {
   return apiRequest('GET', `/users${queryString(params)}`, signal ? { signal } : {});
@@ -52,12 +64,25 @@ export function getUser(id: string, signal?: AbortSignal): Promise<AdminUser> {
 /** PATCH /users/{id}/roles — ADMIN only, CSRF-protected, audited server-side. */
 export function changeUserRole(
   id: string,
-  role: Role,
+  role: AssignableRole,
   reason: string,
   csrfToken: string,
 ): Promise<AdminUser> {
   return apiRequest('PATCH', `/users/${encodeURIComponent(id)}/roles`, {
     body: { roles: [role], reason },
+    csrfToken,
+  });
+}
+
+/** PATCH /users/{id}/status — ADMIN only, CSRF-protected, audited server-side. */
+export function changeUserStatus(
+  id: string,
+  isActive: boolean,
+  reason: string,
+  csrfToken: string,
+): Promise<AdminUser> {
+  return apiRequest('PATCH', `/users/${encodeURIComponent(id)}/status`, {
+    body: { isActive, reason },
     csrfToken,
   });
 }
@@ -77,6 +102,18 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.created': 'Account created',
   'identity.linked': 'Institutional identity linked',
   'user.role_changed': 'Role changed',
+  'user.activated': 'Account activated',
+  'user.deactivated': 'Account deactivated',
+  'entitlement.granted': 'Entitlement authorized',
+  'entitlement.activated': 'Entitlement activated',
+  'entitlement.revoked': 'Entitlement revoked',
+  'entitlement.expired': 'Entitlement expired',
+  'course.created': 'Course created',
+  'module.created': 'Module added',
+  'creator_permission.granted': 'Course Creator access granted',
+  'creator_permission.updated': 'Course Creator access updated',
+  'creator_permission.revoked': 'Course Creator access revoked',
+  'authz.denied': 'Access denied',
 };
 
 export function describeEvent(event: AuditEvent): string {

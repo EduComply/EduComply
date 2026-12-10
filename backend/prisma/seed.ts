@@ -1,5 +1,6 @@
 /**
- * Idempotent seed: ensures the LEARNER, ADMIN and REVIEWER roles exist.
+ * Idempotent seed: ensures the ADMIN, TEACHER, COURSE_CREATOR and LEARNER roles exist
+ * (a legacy REVIEWER row, if present, is kept and only re-described).
  * Creates no users, accounts or passwords. Safe to run repeatedly.
  *   npm run db:seed
  */

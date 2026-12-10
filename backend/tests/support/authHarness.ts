@@ -2,27 +2,48 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
 import type { AppModules } from '../../src/composition.js';
+import {
+  AccessService,
+  revokeAccessOnRoleChange,
+} from '../../src/modules/access/application/accessService.js';
+import type { Clock } from '../../src/modules/access/application/ports.js';
 import { AuthService } from '../../src/modules/auth/application/authService.js';
+import { CourseService } from '../../src/modules/courses/application/courseService.js';
 import {
   RedisLoginStateRepository,
   RedisSessionRepository,
 } from '../../src/modules/auth/infrastructure/redisSessionRepositories.js';
-import type { RoleName } from '../../src/modules/users/domain/roles.js';
+import type { StoredRoleName } from '../../src/modules/users/domain/roles.js';
 import { MemoryRateLimitStore, type RateLimitStore } from '../../src/shared/http/rateLimit.js';
 import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
+import { MemoryAccess } from './memoryAccess.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
 export const PORTAL = 'http://localhost:5173';
 export const REDIRECT_URI = 'http://localhost:5173/api/v1/auth/oidc/callback';
 
-/** MOCKED app: fake IdP, fake Redis (TTL-aware clock), in-memory users, real HTTP stack. */
+/**
+ * MOCKED app: fake IdP, fake Redis (TTL-aware clock), in-memory users and access store, real
+ * HTTP stack (routing, guards, validation, policies, error mapping).
+ */
 export function buildAuthApp(
   options: { rateLimitStore?: RateLimitStore; now?: () => number } = {},
 ) {
   const redis = new FakeRedis(options.now);
   const idp = new FakeIdentityProvider();
   const users = new MemoryUsers();
+  const store = new MemoryAccess(users.users);
+  const clock: Clock = { now: () => new Date(options.now ? options.now() : Date.now()) };
+  const access = new AccessService(store, clock);
+  users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
+    store.transaction((tx) =>
+      revokeAccessOnRoleChange(
+        tx,
+        { userId, actorId, fromRole, toRole, reason: 'role change' },
+        clock,
+      ),
+    );
   const modules: AppModules = {
     auth: new AuthService({
       idp,
@@ -32,6 +53,8 @@ export function buildAuthApp(
     }),
     userAdmin: users,
     auditQuery: auditQueryOf(users),
+    access,
+    courses: new CourseService(store, clock, (db, list) => access.permissionViews(db, list)),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -45,7 +68,7 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users };
+  return { app, redis, idp, users, store, access };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */
@@ -70,7 +93,7 @@ export interface LoggedIn {
 /** Runs the full browser flow: /auth/login → (fake IdP) → /auth/oidc/callback. */
 export async function login(
   ctx: ReturnType<typeof buildAuthApp>,
-  login: FakeLogin & { role?: RoleName },
+  login: FakeLogin & { role?: StoredRoleName },
   returnTo = '/learner',
 ): Promise<LoggedIn> {
   const start = await request(ctx.app).get('/api/v1/auth/login').query({ returnTo });

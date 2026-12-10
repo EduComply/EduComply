@@ -29,6 +29,26 @@ export async function inRollback(
   }
 }
 
+/**
+ * Runs a statement that is EXPECTED to violate a constraint and returns the error. PostgreSQL
+ * aborts the whole transaction after any error (SQLSTATE 25P02 on the next statement), so the
+ * attempt runs inside a SAVEPOINT that is rolled back, and the test can continue afterwards.
+ */
+export async function expectDbError(
+  tx: Prisma.TransactionClient,
+  attempt: () => Promise<unknown>,
+): Promise<unknown> {
+  await tx.$executeRawUnsafe('SAVEPOINT expect_db_error');
+  try {
+    await attempt();
+  } catch (err) {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT expect_db_error');
+    return err;
+  }
+  await tx.$executeRawUnsafe('RELEASE SAVEPOINT expect_db_error');
+  throw new Error('Expected the database to reject the statement, but it succeeded.');
+}
+
 /** Unique, clearly-synthetic identifiers for test records. */
 export function testIds() {
   const tag = randomUUID().slice(0, 8);
