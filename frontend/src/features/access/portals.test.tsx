@@ -150,6 +150,8 @@ describe('Teacher portal', () => {
       '/api/v1/me': () => json(200, TEACHER),
       '/api/v1/courses/course-1': () => json(200, COURSE),
       '/api/v1/courses/course-1/versions/v1': () => json(200, VERSION),
+      '/api/v1/courses/course-1/versions/v1/assessment-config': () =>
+        json(200, { assessmentConfig: null, editable: true }),
       '/api/v1/courses/course-1/creator-permissions': (_u, init) =>
         init?.method === 'POST' ? json(201, GRANT) : json(200, { data: [] }),
       '/api/v1/course-creators': () =>

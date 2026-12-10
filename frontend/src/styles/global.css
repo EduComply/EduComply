@@ -2695,3 +2695,63 @@ button {
 .restricted-note {
   margin: var(--ec-space-3) 0;
 }
+
+/* Final-assessment settings (SCRUM-19, Figma 321:204) */
+.assessment-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.assessment-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) 90px auto;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.assessment-rule .field-error {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .assessment-rule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.assessment-summary-count {
+  margin: 0 0 12px;
+  color: var(--ec-primary-strong);
+  font-size: var(--ec-text-stat);
+  font-weight: 700;
+}
+
+.assessment-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.assessment-summary > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+}
+
+.assessment-summary dt {
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-sm);
+}
+
+.assessment-summary dd {
+  margin: 0;
+  font-size: var(--ec-text-sm);
+  font-weight: 700;
+}

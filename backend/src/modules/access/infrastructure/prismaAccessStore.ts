@@ -6,6 +6,7 @@ import type { EntitlementRecord } from '../domain/entitlements.js';
 import type {
   AccessStore,
   AccessTx,
+  AssessmentConfigRecord,
   AuditInput,
   CourseRecord,
   PermissionRecord,
@@ -81,6 +82,32 @@ const toPermission = (p: PermissionRow): PermissionRecord => ({
   revocationReason: p.revocationReason,
   supersedesId: p.supersedesId,
 });
+
+type AssessmentRow = Omit<AssessmentConfigRecord, 'rules'> & {
+  rules: Array<
+    Pick<AssessmentConfigRecord['rules'][number], 'topic' | 'difficulty' | 'questionCount'>
+  >;
+};
+
+const toAssessment = (a: AssessmentRow): AssessmentConfigRecord => ({
+  id: a.id,
+  courseVersionId: a.courseVersionId,
+  passMarkPercent: a.passMarkPercent,
+  maxAttempts: a.maxAttempts,
+  questionCount: a.questionCount,
+  selectionMode: a.selectionMode,
+  questionBankId: a.questionBankId,
+  rules: a.rules.map((r) => ({
+    topic: r.topic,
+    difficulty: r.difficulty,
+    questionCount: r.questionCount,
+  })),
+  updatedById: a.updatedById,
+  createdAt: a.createdAt,
+  updatedAt: a.updatedAt,
+});
+
+const withRules = { rules: { orderBy: { sequenceOrder: 'asc' } } } as const;
 
 const withRole = { role: { select: { name: true } } } as const;
 const withModules = { modules: { select: { moduleId: true } } } as const;
@@ -257,6 +284,13 @@ function accessTx(db: DbClient): AccessTx {
         WHERE id = ${versionId}::uuid AND course_id = ${courseId}::uuid FOR UPDATE`;
       return this.getVersion(courseId, versionId);
     },
+    async getAssessmentConfig(versionId) {
+      const row = await db.assessmentConfig.findUnique({
+        where: { courseVersionId: versionId },
+        include: withRules,
+      });
+      return row ? toAssessment(row) : null;
+    },
     async lockPermission(id) {
       await db.$queryRaw`SELECT id FROM "course_creator_permission" WHERE id = ${id}::uuid FOR UPDATE`;
       return this.getPermission(id);
@@ -305,6 +339,29 @@ function accessTx(db: DbClient): AccessTx {
         include: withModules,
       });
       return toPermission(updated);
+    },
+    async saveAssessmentConfig(data) {
+      const { rules, courseVersionId, ...settings } = data;
+      // Rules are replaced as a whole. The triggers refuse all of this unless the version is
+      // still a DRAFT, so a published version's settings can never change.
+      const config = await db.assessmentConfig.upsert({
+        where: { courseVersionId },
+        create: { courseVersionId, ...settings },
+        update: settings,
+      });
+      await db.assessmentSelectionRule.deleteMany({ where: { assessmentConfigId: config.id } });
+      if (rules.length) {
+        await db.assessmentSelectionRule.createMany({
+          data: rules.map((r, i) => ({
+            assessmentConfigId: config.id,
+            sequenceOrder: i + 1,
+            topic: r.topic,
+            difficulty: r.difficulty,
+            questionCount: r.questionCount,
+          })),
+        });
+      }
+      return (await this.getAssessmentConfig(courseVersionId))!;
     },
     async audit(event) {
       await writeAudit(db, event);

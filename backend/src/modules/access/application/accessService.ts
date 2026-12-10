@@ -56,6 +56,7 @@ export const AccessAudit = {
   VersionCreated: AuditAction.CourseVersionCreated,
   ModuleCreated: AuditAction.ModuleCreated,
   AccessDenied: AuditAction.AccessDenied,
+  AssessmentConfigUpdated: AuditAction.AssessmentConfigUpdated,
 } as const;
 
 // ── Views ──────────────────────────────────────────────────────────────────────────────────

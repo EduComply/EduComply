@@ -16,6 +16,7 @@ import { AccessError, enforce, notFound } from '../../access/application/errors.
 import type {
   AccessReader,
   AccessStore,
+  AssessmentConfigRecord,
   Clock,
   CourseRecord,
   ModuleRecord,
@@ -28,6 +29,11 @@ import {
   courseCapabilities,
   type CourseAction,
 } from '../../access/domain/policies.js';
+import {
+  normaliseRule,
+  validateAssessmentSettings,
+  type AssessmentSettings,
+} from '../domain/assessmentConfig.js';
 
 export interface CourseView extends CourseRecord {
   owner: UserSummary | null;
@@ -52,6 +58,13 @@ export interface CreateCourseInput {
 export interface CreateModuleInput {
   title: string;
   description?: string | undefined;
+}
+
+export interface AssessmentConfigView {
+  /** Null until the owner saves settings for this version. */
+  assessmentConfig: AssessmentConfigRecord | null;
+  /** True while the version is a DRAFT and the caller may change the settings. */
+  editable: boolean;
 }
 
 /** Permission-view builder (provided by AccessService to avoid duplicating the mapping). */
@@ -242,6 +255,106 @@ export class CourseService {
     });
   }
 
+  /** Final-assessment settings of a version (SCRUM-19). Anyone who may view the course. */
+  async getAssessmentConfig(
+    user: AuthUser,
+    courseId: string,
+    versionId: string,
+  ): Promise<AssessmentConfigView> {
+    const db = this.store.read;
+    const course = await db.getCourse(courseId);
+    if (!course) throw notFound();
+    const actor = await loadActor(db, user, this.clock);
+    const resource = await courseResource(db, course, user.id);
+    enforce(authorizeCourse(actor, 'course.view', resource));
+    const version = await db.getVersion(courseId, versionId);
+    if (!version) throw notFound();
+    return {
+      assessmentConfig: await db.getAssessmentConfig(version.id),
+      editable:
+        version.status === 'DRAFT' && authorizeCourse(actor, 'course.update', resource).allowed,
+    };
+  }
+
+  /**
+   * Creates or replaces the final-assessment settings of a DRAFT version (SCRUM-19). Owner
+   * with a course-creation entitlement only ('course.update'); delegates cannot. Published
+   * versions are immutable (409). The change and its audit event commit together.
+   */
+  async saveAssessmentConfig(
+    user: AuthUser,
+    courseId: string,
+    versionId: string,
+    input: AssessmentSettings,
+    ctx: RequestContext,
+  ): Promise<AssessmentConfigRecord> {
+    const settings: AssessmentSettings = { ...input, rules: input.rules.map(normaliseRule) };
+    return this.store.transaction(async (tx) => {
+      const course = await tx.lockCourse(courseId);
+      if (!course) throw notFound();
+      const actor = await loadActor(tx, user, this.clock);
+      const decision = authorizeCourse(
+        actor,
+        'course.update',
+        await courseResource(tx, course, user.id),
+      );
+      if (!decision.allowed) {
+        await this.store.auditBestEffort({
+          action: AccessAudit.AccessDenied,
+          actorId: user.id,
+          targetType: 'course',
+          targetId: courseId,
+          metadata: {
+            attempted: 'assessment_config.update',
+            status: decision.status,
+            role: user.role,
+          },
+          requestId: ctx.requestId,
+          ip: ctx.ip,
+        });
+      }
+      enforce(decision);
+      const version = await tx.lockVersion(courseId, versionId);
+      if (!version) throw notFound();
+      if (version.status !== 'DRAFT') {
+        throw new AccessError(
+          409,
+          'VERSION_NOT_EDITABLE',
+          'Published versions are immutable. Create a new draft version to change the assessment.',
+        );
+      }
+      const problems = validateAssessmentSettings(settings);
+      if (problems.length) {
+        throw new AccessError(
+          422,
+          'INVALID_ASSESSMENT_CONFIG',
+          problems.map((p) => `${p.field}: ${p.message}`).join(' '),
+        );
+      }
+      const before = await tx.getAssessmentConfig(version.id);
+      const saved = await tx.saveAssessmentConfig({
+        ...settings,
+        courseVersionId: version.id,
+        updatedById: user.id,
+      });
+      await tx.audit({
+        action: AccessAudit.AssessmentConfigUpdated,
+        actorId: user.id,
+        targetType: 'course_version',
+        targetId: version.id,
+        metadata: {
+          courseId,
+          assessmentConfigId: saved.id,
+          before: before ? settingsOf(before) : null,
+          after: settingsOf(saved),
+        },
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+      return saved;
+    });
+  }
+
   private async toView(
     db: AccessReader,
     user: AuthUser,
@@ -274,6 +387,18 @@ export class CourseService {
       ),
     };
   }
+}
+
+/** The audited part of a config (no ids or timestamps). */
+function settingsOf(c: AssessmentConfigRecord): AssessmentSettings {
+  return {
+    passMarkPercent: c.passMarkPercent,
+    maxAttempts: c.maxAttempts,
+    questionCount: c.questionCount,
+    selectionMode: c.selectionMode,
+    questionBankId: c.questionBankId,
+    rules: c.rules,
+  };
 }
 
 function defaultCode(): string {

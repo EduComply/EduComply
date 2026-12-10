@@ -10,6 +10,7 @@ import { errorMessage, useResource } from '@/features/admin/useResource';
 import { OwnedCourseDetailPage, OwnedCoursesPage } from '@/features/shared/OwnedCoursePages';
 import { useAuth } from '@/auth/authContext';
 import { useState } from 'react';
+import { AssessmentSettingsSection } from '../AssessmentSettingsSection';
 import { DelegationSection } from '../DelegationSection';
 
 /** Figma 319:589 "My Courses". */
@@ -24,13 +25,18 @@ export function TeacherCoursesPage() {
   );
 }
 
-/** Figma 319:1126 "Course Details" + 322:526 permissions. */
+/** Figma 319:1126 "Course Details", 321:204 final assessment and 322:526 permissions. */
 export function TeacherCourseDetailPage() {
   return (
     <OwnedCourseDetailPage
       backPath="/teacher/courses"
       backLabel="My courses"
-      extra={(course, version) => <DelegationSection course={course} version={version} />}
+      extra={(course, version) => (
+        <>
+          <AssessmentSettingsSection course={course} version={version} />
+          <DelegationSection course={course} version={version} />
+        </>
+      )}
     />
   );
 }

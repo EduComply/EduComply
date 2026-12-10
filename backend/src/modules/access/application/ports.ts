@@ -11,6 +11,7 @@ import type {
   EntitlementStatus,
 } from '../domain/entitlements.js';
 import type { CourseStatus, ScopeType } from '../domain/policies.js';
+import type { AssessmentSettings } from '../../courses/domain/assessmentConfig.js';
 
 export interface UserBrief {
   id: string;
@@ -77,6 +78,15 @@ export interface PermissionRecord {
   revokedById: string | null;
   revocationReason: string | null;
   supersedesId: string | null;
+}
+
+/** Final-assessment settings of one course version (SCRUM-19). One row per version. */
+export interface AssessmentConfigRecord extends AssessmentSettings {
+  id: string;
+  courseVersionId: string;
+  updatedById: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface AuditInput {
@@ -162,6 +172,8 @@ export interface AccessReader {
   listActivePermissionsForCreator(creatorId: string): Promise<PermissionRecord[]>;
   listActivePermissionsOnOwnedCourses(ownerId: string): Promise<PermissionRecord[]>;
   getModules(ids: readonly string[]): Promise<ModuleRecord[]>;
+
+  getAssessmentConfig(versionId: string): Promise<AssessmentConfigRecord | null>;
 }
 
 export interface AccessTx extends AccessReader {
@@ -210,6 +222,11 @@ export interface AccessTx extends AccessReader {
     id: string,
     change: { revokedAt: Date; revokedById: string | null; reason: string },
   ): Promise<PermissionRecord>;
+
+  /** Creates or replaces the version's assessment settings (rules replaced as a whole). */
+  saveAssessmentConfig(
+    data: AssessmentSettings & { courseVersionId: string; updatedById: string },
+  ): Promise<AssessmentConfigRecord>;
 
   audit(event: AuditInput): Promise<void>;
 }

@@ -20,6 +20,8 @@ export const AuditAction = {
   EntitlementRevoked: 'entitlement.revoked',
   EntitlementExpired: 'entitlement.expired',
   AccessDenied: 'authz.denied',
+  // Sprint 2 — content authoring
+  AssessmentConfigUpdated: 'assessment_config.updated',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;
