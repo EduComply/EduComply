@@ -45,6 +45,7 @@ tags:
   - name: Courses
   - name: Videos
   - name: QuestionBanks
+  - name: ContentReview
   - name: Assessments
   - name: Enrolments
   - name: Playback
@@ -1426,6 +1427,124 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Assessment' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  # ─────────────────── Content submission and review (SCRUM-57, planned) ───────────────────
+  # Planned: the state machine exists (backend contentReview/domain/reviewWorkflow.ts); these
+  # endpoints follow once the SCRUM-17 lesson table exists. See docs/design/content-review.md.
+  /lessons/{lessonId}/submit:
+    parameters:
+      - { name: lessonId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [ContentReview]
+      operationId: submitLesson
+      summary: Submit the current revision of a lesson for review
+      description: |
+        Delegated Course Creator with "can submit" inside the lesson's module (outside → 404,
+        without the flag → 403), or the owner. Owners skip review: their submit approves the
+        revision at once. Only DRAFT can be submitted (409 `NOT_SUBMITTABLE`); `revision` must
+        be current (409 `STALE_REVISION`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.submit
+      x-audit: content.submitted
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Review status after the submit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonReviewStatus' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /lessons/{lessonId}/review:
+    parameters:
+      - { name: lessonId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [ContentReview]
+      operationId: reviewLesson
+      summary: Approve or request changes on a submitted lesson (owning Teacher only)
+      description: |
+        `revision` must be the submitted, still-current revision (409 `STALE_REVISION`), so an
+        approval always matches exactly the content reviewed. REQUEST_CHANGES needs a comment
+        (422 `COMMENT_REQUIRED`). Only SUBMITTED lessons (409 `NOT_SUBMITTED`).
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      x-audit: content.approved | content.changes_requested
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewDecisionInput' }
+      responses:
+        '200':
+          description: Review status after the decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonReviewStatus' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /courses/{courseId}/reviews:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [ContentReview]
+      operationId: listCourseReviewQueue
+      summary: The Teacher's review queue for a course
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      parameters:
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/ReviewState' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Lessons with their review status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/LessonReviewStatus' }
+  /me/submissions:
+    get:
+      tags: [ContentReview]
+      operationId: listMySubmissions
+      summary: The signed-in Course Creator's submissions and Teacher feedback
+      x-roles: [COURSE_CREATOR]
+      x-authorization: submission.list_own
+      parameters:
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/ReviewState' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Own submissions only
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/LessonReviewStatus' }
 
   # ───────────────────────────── Enrolments ─────────────────────────────
   /enrolments:
@@ -2958,6 +3077,38 @@ components:
             versionId: { $ref: '#/components/schemas/Id' }
 
     # ── Enrolments ──
+    # ── Content review (SCRUM-57, planned) ──
+    ReviewState:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, CHANGES_REQUESTED]
+    ReviewDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [revision, decision]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        decision: { type: string, enum: [APPROVE, REQUEST_CHANGES] }
+        comment: { type: [string, 'null'], maxLength: 2000, description: Required for REQUEST_CHANGES }
+    LessonReviewStatus:
+      type: object
+      properties:
+        lessonId: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        moduleId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        state: { $ref: '#/components/schemas/ReviewState' }
+        revision: { type: integer }
+        submittedRevision: { type: [integer, 'null'] }
+        approvedRevision: { type: [integer, 'null'] }
+        submittedBy: { $ref: '#/components/schemas/UserSummary' }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        lastDecision:
+          type: [object, 'null']
+          properties:
+            action: { type: string, enum: [APPROVED, APPROVED_WITHOUT_REVIEW, CHANGES_REQUESTED] }
+            comment: { type: [string, 'null'] }
+            reviewer: { $ref: '#/components/schemas/UserSummary' }
+            decidedAt: { type: string, format: date-time }
     EnrolmentStatus:
       type: string
       enum: [ASSIGNED, IN_PROGRESS, AWAITING_REVIEW, COMPLETED, FAILED, OVERDUE, WITHDRAWN]
