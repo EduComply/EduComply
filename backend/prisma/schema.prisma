@@ -71,6 +71,7 @@ model User {
   createdCourses        Course[]                  @relation("CourseCreatedBy")
   createdVersions       CourseVersion[]           @relation("VersionCreatedBy")
   createdModules        CourseModule[]            @relation("ModuleCreatedBy")
+  createdVideos         Video[]                   @relation("VideoCreatedBy")
   creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
   grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
   revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
@@ -239,6 +240,7 @@ model CourseModule {
   courseVersion     CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
   createdBy         User                      @relation("ModuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   permissionModules CreatorPermissionModule[]
+  videos            Video[]
 
   @@unique([courseVersionId, sequenceOrder])
   @@unique([id, courseVersionId])
@@ -342,4 +344,35 @@ model DeploymentEnvironment {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("deployment_environment")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sprint 2 — SCRUM-17 video lessons (ER v4 VIDEO), placed inside a MODULE of a course
+// version. Editable only while the version is DRAFT (trigger "video_guard", migration
+// 20261211000000). Private delivery, upload and validation arrive in Sprint 3.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// ER v4 VIDEO. sequence_order is unique within the module; the composite FK
+/// (module_id, course_version_id) keeps a video inside its module's version.
+/// storage_key is the video reference (object key or URL); NULL until a video is attached.
+model Video {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  courseVersionId      String   @map("course_version_id") @db.Uuid
+  moduleId             String   @map("module_id") @db.Uuid
+  title                String   @db.VarChar(200)
+  description          String?
+  sequenceOrder        Int      @map("sequence_order") @db.SmallInt
+  durationSeconds      Int?     @map("duration_seconds")
+  storageKey           String?  @map("storage_key") @db.VarChar(500)
+  requiredWatchPercent Int      @default(100) @map("required_watch_percent") @db.SmallInt
+  createdById          String   @map("created_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  module    CourseModule @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  createdBy User         @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([moduleId, sequenceOrder])
+  @@index([courseVersionId])
+  @@map("video")
 }

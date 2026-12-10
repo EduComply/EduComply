@@ -60,6 +60,42 @@ export interface ModuleRecord {
   updatedAt: Date;
 }
 
+/** SCRUM-17: a video lesson inside a module of a course version (ER v4 VIDEO). */
+export interface VideoRecord {
+  id: string;
+  courseVersionId: string;
+  moduleId: string;
+  title: string;
+  description: string | null;
+  sequenceOrder: number;
+  durationSeconds: number | null;
+  /** Video reference (object key or URL); null until a video is attached. */
+  storageKey: string | null;
+  requiredWatchPercent: number;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NewVideo {
+  courseVersionId: string;
+  moduleId: string;
+  title: string;
+  description: string | null;
+  sequenceOrder: number;
+  durationSeconds: number | null;
+  storageKey: string | null;
+  requiredWatchPercent: number;
+  createdById: string;
+}
+
+export type VideoChange = Partial<
+  Pick<
+    VideoRecord,
+    'title' | 'description' | 'durationSeconds' | 'storageKey' | 'requiredWatchPercent'
+  >
+>;
+
 export interface PermissionRecord {
   id: string;
   courseId: string;
@@ -162,6 +198,10 @@ export interface AccessReader {
   listActivePermissionsForCreator(creatorId: string): Promise<PermissionRecord[]>;
   listActivePermissionsOnOwnedCourses(ownerId: string): Promise<PermissionRecord[]>;
   getModules(ids: readonly string[]): Promise<ModuleRecord[]>;
+
+  /** Videos of the given modules, ordered by module and sequence order. */
+  listVideos(moduleIds: readonly string[]): Promise<VideoRecord[]>;
+  getVideo(id: string): Promise<VideoRecord | null>;
 }
 
 export interface AccessTx extends AccessReader {
@@ -179,6 +219,9 @@ export interface AccessTx extends AccessReader {
   /** FOR UPDATE: serialises module ordering within a version. */
   lockVersion(courseId: string, versionId: string): Promise<VersionRecord | null>;
   lockPermission(id: string): Promise<PermissionRecord | null>;
+  /** FOR UPDATE on the module: serialises video ordering within the module. */
+  lockModule(versionId: string, moduleId: string): Promise<ModuleRecord | null>;
+  lockVideo(id: string): Promise<VideoRecord | null>;
 
   insertEntitlement(data: NewEntitlement): Promise<EntitlementRecord>;
   updateEntitlement(id: string, change: EntitlementStatusChange): Promise<EntitlementRecord>;
@@ -204,6 +247,12 @@ export interface AccessTx extends AccessReader {
     sequenceOrder: number;
     createdById: string;
   }): Promise<ModuleRecord>;
+
+  insertVideo(data: NewVideo): Promise<VideoRecord>;
+  updateVideo(id: string, change: VideoChange): Promise<VideoRecord>;
+  deleteVideo(id: string): Promise<void>;
+  /** Sets sequence_order = position + 1 for the ids, in the order given (all of one module). */
+  reorderVideos(moduleId: string, orderedIds: readonly string[]): Promise<void>;
 
   insertPermission(data: NewPermission): Promise<PermissionRecord>;
   revokePermission(

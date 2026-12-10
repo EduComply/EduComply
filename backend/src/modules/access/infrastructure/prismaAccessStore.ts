@@ -191,6 +191,16 @@ function accessTx(db: DbClient): AccessTx {
       if (ids.length === 0) return [];
       return db.courseModule.findMany({ where: { id: { in: [...ids] } } });
     },
+    async listVideos(moduleIds) {
+      if (moduleIds.length === 0) return [];
+      return db.video.findMany({
+        where: { moduleId: { in: [...moduleIds] } },
+        orderBy: [{ moduleId: 'asc' }, { sequenceOrder: 'asc' }],
+      });
+    },
+    getVideo(id) {
+      return db.video.findUnique({ where: { id } });
+    },
 
     async getPermission(id) {
       const p = await db.courseCreatorPermission.findUnique({
@@ -257,6 +267,16 @@ function accessTx(db: DbClient): AccessTx {
         WHERE id = ${versionId}::uuid AND course_id = ${courseId}::uuid FOR UPDATE`;
       return this.getVersion(courseId, versionId);
     },
+    async lockModule(versionId, moduleId) {
+      await db.$queryRaw`
+        SELECT id FROM "module"
+        WHERE id = ${moduleId}::uuid AND course_version_id = ${versionId}::uuid FOR UPDATE`;
+      return db.courseModule.findFirst({ where: { id: moduleId, courseVersionId: versionId } });
+    },
+    async lockVideo(id) {
+      await db.$queryRaw`SELECT id FROM "video" WHERE id = ${id}::uuid FOR UPDATE`;
+      return db.video.findUnique({ where: { id } });
+    },
     async lockPermission(id) {
       await db.$queryRaw`SELECT id FROM "course_creator_permission" WHERE id = ${id}::uuid FOR UPDATE`;
       return this.getPermission(id);
@@ -277,6 +297,26 @@ function accessTx(db: DbClient): AccessTx {
     },
     insertModule(data) {
       return db.courseModule.create({ data });
+    },
+    insertVideo(data) {
+      return db.video.create({ data });
+    },
+    updateVideo(id, change) {
+      return db.video.update({ where: { id }, data: change });
+    },
+    async deleteVideo(id) {
+      await db.video.delete({ where: { id } });
+    },
+    async reorderVideos(moduleId, orderedIds) {
+      // Two passes keep UNIQUE (module_id, sequence_order) valid at every statement:
+      // move everything out of the way first, then write the final positions.
+      const OFFSET = 10_000;
+      for (const [i, id] of orderedIds.entries()) {
+        await db.video.update({ where: { id, moduleId }, data: { sequenceOrder: OFFSET + i } });
+      }
+      for (const [i, id] of orderedIds.entries()) {
+        await db.video.update({ where: { id, moduleId }, data: { sequenceOrder: i + 1 } });
+      }
     },
     async insertPermission(data) {
       const { moduleIds, ...grant } = data;
