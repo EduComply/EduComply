@@ -181,3 +181,103 @@ describe('course archive (course.archive)', () => {
     expect(await code(courses.get(creator, course.id))).toBe('404 NOT_FOUND');
   });
 });
+
+describe('new draft version (version.create)', () => {
+  async function publishedCourse() {
+    const course = await courses.create(teacher, { title: 'Respect at Work' }, ctx);
+    const v1 = course.draftVersionId!;
+    const m1 = await courses.createModule(teacher, course.id, v1, { title: 'M1' }, ctx);
+    const m2 = await courses.createModule(teacher, course.id, v1, { title: 'M2' }, ctx);
+    await videos.create(teacher, course.id, v1, m1.id, { title: 'A', durationSeconds: 60 }, ctx);
+    await videos.create(
+      teacher,
+      course.id,
+      v1,
+      m1.id,
+      { title: 'B', storageKey: 'videos/b.mp4', requiredWatchPercent: 90 },
+      ctx,
+    );
+    await videos.create(teacher, course.id, v1, m2.id, { title: 'C' }, ctx);
+    // Publishing arrives with SCRUM-58; mark v1 published directly in the store.
+    const row = store.state.versions.find((v) => v.id === v1)!;
+    Object.assign(row, {
+      status: 'PUBLISHED',
+      publishedAt: clock.now(),
+      contentHash: 'x'.repeat(64),
+    });
+    return { courseId: course.id, v1, m1, m2 };
+  }
+
+  it('copies modules and lessons, in order, into version 2 (DRAFT); audited', async () => {
+    const { courseId, v1 } = await publishedCourse();
+    const draft = await courses.createDraftVersion(teacher, courseId, ctx);
+    expect(draft).toMatchObject({ versionNumber: 2, status: 'DRAFT', title: 'Respect at Work' });
+    expect(draft.modules.map((m) => m.title)).toEqual(['M1', 'M2']);
+    expect(draft.modules[0]!.videos.map((v) => [v.title, v.sequenceOrder])).toEqual([
+      ['A', 1],
+      ['B', 2],
+    ]);
+    expect(draft.modules[0]!.videos[1]).toMatchObject({
+      storageKey: 'videos/b.mp4',
+      requiredWatchPercent: 90,
+    });
+    expect(draft.modules.every((m) => m.courseVersionId === draft.id)).toBe(true);
+    const old = await courses.getVersion(teacher, courseId, v1);
+    expect(old.status).toBe('PUBLISHED');
+    expect(old.modules[0]!.videos).toHaveLength(2);
+    const event = store.state.audit.find((e) => e.action === 'course_version.created');
+    expect(event?.metadata).toMatchObject({ copiedFromVersionId: v1, modules: 2, videos: 3 });
+
+    // The copy is editable; the published version is not.
+    const copyLesson = draft.modules[0]!.videos[0]!;
+    expect(await code(videos.update(teacher, copyLesson.id, { title: 'A2' }, ctx))).toBe('OK');
+  });
+
+  it('at most one draft per course (409 DRAFT_EXISTS)', async () => {
+    const course = await courses.create(teacher, { title: 'Draft only' }, ctx);
+    expect(await code(courses.createDraftVersion(teacher, course.id, ctx))).toBe(
+      '409 DRAFT_EXISTS',
+    );
+    const { courseId } = await publishedCourse();
+    await courses.createDraftVersion(teacher, courseId, ctx);
+    expect(await code(courses.createDraftVersion(teacher, courseId, ctx))).toBe('409 DRAFT_EXISTS');
+  });
+
+  it('only the owner with an entitlement creates versions', async () => {
+    const { courseId } = await publishedCourse();
+    await access.grantPermission(
+      teacher,
+      courseId,
+      creator.id,
+      { ...flags, scopeType: 'ENTIRE_COURSE' },
+      ctx,
+    );
+    expect(await code(courses.createDraftVersion(teacher2, courseId, ctx))).toBe('404 NOT_FOUND');
+    expect(await code(courses.createDraftVersion(creator, courseId, ctx))).toBe('403 FORBIDDEN');
+  });
+
+  it('D-7 (pending, current rule): entire-course access covers the new draft; selected-module access stays on its version', async () => {
+    const { courseId, v1, m2 } = await publishedCourse();
+    const other = user('COURSE_CREATOR', 'creator2');
+    await access.grantPermission(
+      teacher,
+      courseId,
+      creator.id,
+      { ...flags, scopeType: 'ENTIRE_COURSE' },
+      ctx,
+    );
+    await access.grantPermission(
+      teacher,
+      courseId,
+      other.id,
+      { ...flags, scopeType: 'SELECTED_MODULES', courseVersionId: v1, moduleIds: [m2.id] },
+      ctx,
+    );
+    const draft = await courses.createDraftVersion(teacher, courseId, ctx);
+    const forEntire = await courses.getVersion(creator, courseId, draft.id);
+    expect(forEntire.modules).toHaveLength(2);
+    const forSelected = await courses.getVersion(other, courseId, draft.id);
+    expect(forSelected.modules).toHaveLength(0);
+    expect(forSelected.restricted).toBe(true);
+  });
+});

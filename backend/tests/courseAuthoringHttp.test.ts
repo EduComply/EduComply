@@ -82,3 +82,24 @@ describe('POST /courses/{courseId}/archive', () => {
     );
   });
 });
+
+describe('POST /courses/{courseId}/versions', () => {
+  it('answers 409 DRAFT_EXISTS while the first draft is open; 201 after publishing', async () => {
+    const { ctx, teacher, courseId } = await setup();
+    const blocked = await send(ctx, teacher, 'post', `/courses/${courseId}/versions`, {});
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('DRAFT_EXISTS');
+    const v1 = ctx.store.state.versions.find((v) => v.courseId === courseId)!;
+    Object.assign(v1, {
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+      contentHash: 'x'.repeat(64),
+    });
+    const created = await send(ctx, teacher, 'post', `/courses/${courseId}/versions`, {});
+    expect(created.status).toBe(201);
+    expect(created.headers.location).toBe(
+      `/api/v1/courses/${courseId}/versions/${created.body.id}`,
+    );
+    expect(created.body).toMatchObject({ versionNumber: 2, status: 'DRAFT' });
+  });
+});

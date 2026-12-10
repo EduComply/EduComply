@@ -158,6 +158,28 @@ export function coursesRouter(deps: {
     },
   );
 
+  router.post(
+    '/courses/:courseId/versions',
+    ...authenticated,
+    validate({ params: CourseIdParams }),
+    async (req, res) => {
+      try {
+        const { courseId } = validated<z.infer<typeof CourseIdParams>>(req, 'params');
+        const version = await courses.createDraftVersion(
+          req.auth!.user,
+          courseId,
+          requestContext(req),
+        );
+        res
+          .status(201)
+          .location(`/api/v1/courses/${courseId}/versions/${version.id}`)
+          .json(version);
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
   router.get(
     '/courses/:courseId/versions/:versionId',
     ...authenticated,

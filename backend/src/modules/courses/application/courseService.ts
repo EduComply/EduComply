@@ -211,6 +211,97 @@ export class CourseService {
     return this.get(user, courseId);
   }
 
+  /**
+   * SCRUM-17 "New draft version" (version.create): copies the latest PUBLISHED version's modules
+   * and lessons, in order, into a new DRAFT version. At most one draft per course (409
+   * DRAFT_EXISTS; the database enforces it too). Delegations (decision D-7, pending): an
+   * ENTIRE_COURSE grant covers the new version; a SELECTED_MODULES grant stays pinned to the
+   * version it was granted on, so copied modules are not delegated again automatically.
+   */
+  async createDraftVersion(
+    user: AuthUser,
+    courseId: string,
+    ctx: RequestContext,
+  ): Promise<VersionView> {
+    const created = await this.store.transaction(async (tx) => {
+      const course = await tx.lockCourseForUpdate(courseId);
+      if (!course) throw notFound();
+      await this.authorizeAudited(tx, user, course, 'version.create', ctx);
+      const versions = await tx.listVersions(course.id);
+      if (versions.some((v) => v.status === 'DRAFT')) {
+        throw new AccessError(
+          409,
+          'DRAFT_EXISTS',
+          'This course already has a draft version. Edit or publish it first.',
+        );
+      }
+      const source = versions
+        .filter((v) => v.status === 'PUBLISHED')
+        .reduce<VersionRecord | null>(
+          (best, v) => (best === null || v.versionNumber > best.versionNumber ? v : best),
+          null,
+        );
+      if (!source) {
+        throw new AccessError(
+          409,
+          'NO_PUBLISHED_VERSION',
+          'There is no published version to copy. Edit the existing draft instead.',
+        );
+      }
+      const nextNumber = versions.reduce((max, v) => Math.max(max, v.versionNumber), 0) + 1;
+      const draft = await tx.insertVersion({
+        courseId: course.id,
+        versionNumber: nextNumber,
+        title: source.title,
+        description: source.description,
+        createdById: user.id,
+      });
+      const modules = await tx.listModules(source.id);
+      const videos = await tx.listVideos(modules.map((m) => m.id));
+      let videoCount = 0;
+      for (const m of modules) {
+        const copy = await tx.insertModule({
+          courseVersionId: draft.id,
+          title: m.title,
+          description: m.description,
+          sequenceOrder: m.sequenceOrder,
+          createdById: user.id,
+        });
+        for (const v of videos.filter((x) => x.moduleId === m.id)) {
+          await tx.insertVideo({
+            courseVersionId: draft.id,
+            moduleId: copy.id,
+            title: v.title,
+            description: v.description,
+            sequenceOrder: v.sequenceOrder,
+            durationSeconds: v.durationSeconds,
+            storageKey: v.storageKey,
+            requiredWatchPercent: v.requiredWatchPercent,
+            createdById: user.id,
+          });
+          videoCount += 1;
+        }
+      }
+      await tx.audit({
+        action: AccessAudit.VersionCreated,
+        actorId: user.id,
+        targetType: 'course_version',
+        targetId: draft.id,
+        metadata: {
+          courseId: course.id,
+          versionNumber: nextNumber,
+          copiedFromVersionId: source.id,
+          modules: modules.length,
+          videos: videoCount,
+        },
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+      return draft;
+    });
+    return this.getVersion(user, courseId, created.id);
+  }
+
   async listOwned(user: AuthUser, limit: number, cursor?: string) {
     const db = this.store.read;
     const actor = await loadActor(db, user, this.clock);
