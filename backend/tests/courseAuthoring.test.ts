@@ -3,7 +3,7 @@
  * in-memory AccessStore (MOCK of PostgreSQL with the same invariants).
  */
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../src/modules/access/application/accessService.js';
 import type { Clock } from '../src/modules/access/application/ports.js';
 import type { AuthUser } from '../src/modules/auth/application/ports.js';
@@ -279,5 +279,54 @@ describe('new draft version (version.create)', () => {
     const forSelected = await courses.getVersion(other, courseId, draft.id);
     expect(forSelected.modules).toHaveLength(0);
     expect(forSelected.restricted).toBe(true);
+  });
+});
+
+describe('GET /courses list batching (review finding F-13)', () => {
+  it('lists owned courses with a fixed number of reads, whatever the page size', async () => {
+    const a = await courses.create(teacher, { title: 'Course A' }, ctx);
+    const b = await courses.create(teacher, { title: 'Course B' }, ctx);
+    await courses.create(teacher2, { title: 'Not mine' }, ctx);
+    // Course B has a published v1 and a draft v2.
+    const v1 = store.state.versions.find((v) => v.id === b.draftVersionId)!;
+    Object.assign(v1, {
+      status: 'PUBLISHED',
+      publishedAt: clock.now(),
+      contentHash: 'x'.repeat(64),
+    });
+    const v2 = await courses.createDraftVersion(teacher, b.id, ctx);
+
+    const calls = new Map<string, number>();
+    const realRead = Object.getOwnPropertyDescriptor(MemoryAccess.prototype, 'read')!.get!;
+    vi.spyOn(store, 'read', 'get').mockImplementation(function (this: MemoryAccess) {
+      const reader = realRead.call(store) as unknown as Record<string, unknown>;
+      return new Proxy(reader, {
+        get(target, key: string) {
+          const value = target[key];
+          if (typeof value !== 'function') return value;
+          return (...args: unknown[]) => {
+            calls.set(key, (calls.get(key) ?? 0) + 1);
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      }) as never;
+    });
+
+    const result = await courses.listOwned(teacher, 20);
+    vi.restoreAllMocks();
+
+    expect(result.data.map((c) => c.title).sort()).toEqual(['Course A', 'Course B']);
+    const byId = new Map(result.data.map((c) => [c.id, c]));
+    expect(byId.get(a.id)).toMatchObject({
+      draftVersionId: a.draftVersionId,
+      latestVersionNumber: 1,
+      access: { relation: 'OWNER' },
+    });
+    expect(byId.get(b.id)).toMatchObject({ draftVersionId: v2.id, latestVersionNumber: 2 });
+    expect(byId.get(a.id)!.owner).toMatchObject({ id: teacher.id });
+    expect(calls.get('listVersions') ?? 0).toBe(0);
+    expect(calls.get('getActivePermission') ?? 0).toBe(0);
+    expect(calls.get('listVersionsForCourses')).toBe(1);
+    expect(calls.get('listOwnedCourses')).toBe(1);
   });
 });

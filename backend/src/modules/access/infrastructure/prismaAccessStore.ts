@@ -172,6 +172,13 @@ function accessTx(db: DbClient): AccessTx {
     async listVersions(courseId) {
       return db.courseVersion.findMany({ where: { courseId }, orderBy: { versionNumber: 'asc' } });
     },
+    async listVersionsForCourses(courseIds) {
+      if (courseIds.length === 0) return [];
+      return db.courseVersion.findMany({
+        where: { courseId: { in: [...courseIds] } },
+        orderBy: [{ courseId: 'asc' }, { versionNumber: 'asc' }],
+      });
+    },
     getVersion(courseId, versionId) {
       return db.courseVersion.findFirst({ where: { id: versionId, courseId } });
     },

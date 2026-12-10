@@ -148,6 +148,12 @@ export class MemoryAccess implements AccessStore {
           .versions.filter((v) => v.courseId === courseId)
           .sort((a, b) => a.versionNumber - b.versionNumber);
       },
+      async listVersionsForCourses(courseIds) {
+        const wanted = new Set(courseIds);
+        return s()
+          .versions.filter((v) => wanted.has(v.courseId))
+          .sort((a, b) => a.versionNumber - b.versionNumber);
+      },
       async getVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;
       },

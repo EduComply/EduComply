@@ -21,6 +21,7 @@ import type {
   CourseRecord,
   ModuleRecord,
   PermissionRecord,
+  UserBrief,
   VersionRecord,
   VideoRecord,
 } from '../../access/application/ports.js';
@@ -28,6 +29,7 @@ import {
   authorizeCourse,
   authorizeSystem,
   courseCapabilities,
+  type Actor,
   type CourseAction,
 } from '../../access/domain/policies.js';
 
@@ -308,7 +310,26 @@ export class CourseService {
     enforce(authorizeSystem(actor, 'course.list_owned'));
     const rows = await db.listOwnedCourses(user.id, limit + 1, cursor);
     const page = rows.slice(0, limit);
-    const data = await Promise.all(page.map((c) => this.toView(db, user, c)));
+    // Review finding F-13: one query for the owner and one for all versions on the page,
+    // instead of four queries per course. Every course here is owned by the caller, so the
+    // resource is built without a delegation lookup.
+    const [owner, versions] = await Promise.all([
+      db.getUser(user.id),
+      db.listVersionsForCourses(page.map((c) => c.id)),
+    ]);
+    const data = page.map((c) => {
+      const resource = {
+        course: { id: c.id, ownerId: c.ownerId, ownerRole: owner?.role ?? null, status: c.status },
+        delegation: null,
+      };
+      return this.buildView(
+        actor,
+        resource,
+        c,
+        owner,
+        versions.filter((v) => v.courseId === c.id),
+      );
+    });
     return {
       data,
       page: { nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null, limit },
@@ -447,23 +468,34 @@ export class CourseService {
   ): Promise<CourseView> {
     const actor = await loadActor(db, user, this.clock);
     const resource = await courseResource(db, course, user.id);
-    const decision = authorizeCourse(actor, 'course.view', resource);
-    enforce(decision);
     const [owner, versions] = await Promise.all([
       db.getUser(course.ownerId),
       db.listVersions(course.id),
     ]);
-    const permission =
-      decision.relation === 'DELEGATED' && resource.delegation
-        ? (await this.permissionViews(db, [resource.delegation]))[0]
-        : undefined;
+    const view = this.buildView(actor, resource, course, owner, versions);
+    if (view.access.relation === 'DELEGATED' && resource.delegation) {
+      const [permission] = await this.permissionViews(db, [resource.delegation]);
+      if (permission) return { ...view, access: { ...view.access, permission } };
+    }
+    return view;
+  }
+
+  /** Authorizes course.view and shapes the response; no queries. */
+  private buildView(
+    actor: Actor,
+    resource: Awaited<ReturnType<typeof courseResource>>,
+    course: CourseRecord,
+    owner: UserBrief | null,
+    versions: readonly VersionRecord[],
+  ): CourseView {
+    const decision = authorizeCourse(actor, 'course.view', resource);
+    enforce(decision);
     return {
       ...course,
       owner: summary(owner),
       access: {
         relation: decision.relation ?? 'OWNER',
         actions: courseCapabilities(actor, resource),
-        ...(permission ? { permission } : {}),
       },
       draftVersionId: versions.find((v) => v.status === 'DRAFT')?.id ?? null,
       latestVersionNumber: versions.reduce<number | null>(

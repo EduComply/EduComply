@@ -192,6 +192,8 @@ export interface AccessReader {
   countOwnedCourses(ownerId: string): Promise<number>;
   courseCodeExists(code: string): Promise<boolean>;
   listVersions(courseId: string): Promise<VersionRecord[]>;
+  /** Versions of several courses in one query (GET /courses list, review finding F-13). */
+  listVersionsForCourses(courseIds: readonly string[]): Promise<VersionRecord[]>;
   getVersion(courseId: string, versionId: string): Promise<VersionRecord | null>;
   getVersionById(versionId: string): Promise<VersionRecord | null>;
   listModules(versionId: string): Promise<ModuleRecord[]>;
