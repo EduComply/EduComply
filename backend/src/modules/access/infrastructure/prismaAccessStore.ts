@@ -236,6 +236,13 @@ function accessTx(db: DbClient): AccessTx {
       await db.$queryRaw`SELECT id FROM "user" WHERE id = ${id}::uuid FOR UPDATE`;
       return this.getUser(id);
     },
+    async lockUsersForShare(ids) {
+      const unique = [...new Set(ids)].sort();
+      if (unique.length === 0) return [];
+      await db.$queryRaw`
+        SELECT id FROM "user" WHERE id = ANY(${unique}::uuid[]) ORDER BY id FOR SHARE`;
+      return this.getUsers(unique);
+    },
     async lockEntitlement(id) {
       await db.$queryRaw`SELECT id FROM "access_entitlement" WHERE id = ${id}::uuid FOR UPDATE`;
       return this.getEntitlement(id);

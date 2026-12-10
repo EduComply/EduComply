@@ -167,6 +167,12 @@ export interface AccessReader {
 export interface AccessTx extends AccessReader {
   /** SELECT … FOR UPDATE on the user row: serialises entitlement changes per user. */
   lockUser(id: string): Promise<UserBrief | null>;
+  /**
+   * SELECT … FOR SHARE on several user rows (in id order, so concurrent callers cannot
+   * deadlock). Conflicts with a concurrent role or status UPDATE of the same rows, so the
+   * returned roles stay current until the transaction ends.
+   */
+  lockUsersForShare(ids: readonly string[]): Promise<UserBrief[]>;
   lockEntitlement(id: string): Promise<EntitlementRecord | null>;
   /** FOR SHARE: the course cannot change owner/status while a grant is being written. */
   lockCourse(id: string): Promise<CourseRecord | null>;

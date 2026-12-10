@@ -148,9 +148,42 @@ export async function courseResource(
   course: CourseRecord,
   actorId: string,
 ): Promise<CourseResource & { delegation: PermissionRecord | null }> {
+  const [owner, delegation] = await Promise.all([
+    db.getUser(course.ownerId),
+    db.getActivePermission(course.id, actorId),
+  ]);
   return {
-    course: { id: course.id, ownerId: course.ownerId, status: course.status },
-    delegation: await db.getActivePermission(course.id, actorId),
+    course: {
+      id: course.id,
+      ownerId: course.ownerId,
+      ownerRole: owner?.role ?? null,
+      status: course.status,
+    },
+    delegation,
+  };
+}
+
+/**
+ * Locks the Teacher's and the Course Creator's user rows (FOR SHARE, in id order) and returns
+ * the grantor as the policy should see them *now*. A concurrent role change (an UPDATE of the
+ * same row) therefore either commits first — and this transaction then sees the new role — or
+ * waits until this grant has committed and then revokes it in its own transaction. Without the
+ * lock both commit and an active grant survives the role change (review finding F-01).
+ */
+async function lockDelegationParties(
+  tx: AccessTx,
+  teacher: AuthUser,
+  creatorId: string,
+): Promise<{ grantor: AuthUser; recipient: UserBrief | null }> {
+  const locked = new Map(
+    (await tx.lockUsersForShare([teacher.id, creatorId])).map((u) => [u.id, u]),
+  );
+  const current = locked.get(teacher.id);
+  return {
+    grantor: current
+      ? { ...teacher, role: current.role, isActive: current.isActive }
+      : { ...teacher, isActive: false },
+    recipient: locked.get(creatorId) ?? null,
   };
 }
 
@@ -534,11 +567,12 @@ export class AccessService {
       const created = await this.store.transaction(async (tx) => {
         const course = await tx.lockCourse(courseId);
         if (!course) throw notFound();
-        const actor = await loadActor(tx, teacher, this.clock);
+        const { grantor, recipient } = await lockDelegationParties(tx, teacher, creatorId);
+        const actor = await loadActor(tx, grantor, this.clock);
         enforce(
           authorizeCourse(actor, 'delegation.manage', await courseResource(tx, course, actor.id)),
         );
-        await this.checkRecipient(tx, creatorId);
+        this.checkRecipient(recipient);
         const scope = await this.validateScope(tx, course.id, input);
         if (await tx.getActivePermission(course.id, creatorId)) {
           throw new AccessError(
@@ -585,14 +619,15 @@ export class AccessService {
         if (!current) throw notFound();
         const course = await tx.lockCourse(current.courseId);
         if (!course) throw notFound();
-        const actor = await loadActor(tx, teacher, this.clock);
+        const { grantor, recipient } = await lockDelegationParties(tx, teacher, current.creatorId);
+        const actor = await loadActor(tx, grantor, this.clock);
         enforce(
           authorizeCourse(actor, 'delegation.manage', await courseResource(tx, course, actor.id)),
         );
         if (current.revokedAt) {
           throw new AccessError(409, 'PERMISSION_REVOKED', 'A revoked grant cannot be changed.');
         }
-        await this.checkRecipient(tx, current.creatorId);
+        this.checkRecipient(recipient);
         const scope = await this.validateScope(tx, course.id, input);
         await tx.revokePermission(current.id, {
           revokedAt: this.clock.now(),
@@ -703,8 +738,8 @@ export class AccessService {
     return this.permissionViews(db, await db.listActivePermissionsOnOwnedCourses(teacher.id));
   }
 
-  private async checkRecipient(tx: AccessTx, creatorId: string) {
-    const recipient = await tx.getUser(creatorId);
+  /** `recipient` must come from `lockDelegationParties` (row locked, current role). */
+  private checkRecipient(recipient: UserBrief | null) {
     if (!recipient || recipient.role !== 'COURSE_CREATOR' || !recipient.isActive) {
       throw new AccessError(
         422,

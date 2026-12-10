@@ -192,6 +192,11 @@ export class MemoryAccess implements AccessStore {
       async lockUser(id) {
         return self.brief(self.users.get(id));
       },
+      async lockUsersForShare(ids) {
+        return [...new Set(ids)]
+          .map((id) => self.brief(self.users.get(id)))
+          .filter((u): u is UserBrief => !!u);
+      },
       async lockEntitlement(id) {
         return s().entitlements.find((e) => e.id === id) ?? null;
       },

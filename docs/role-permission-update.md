@@ -127,9 +127,14 @@ Deactivation revokes nothing: it is reversible, and every policy denies inactive
 **Development fixture.** `npm run db:dev-entitlement -- --email … [--publish] [--days n] --reason "…"`:
 
 - refuses when `NODE_ENV=production`
+- refuses unless the **database itself** is marked `development` or `test` (table `deployment_environment`, migration `20261206000000`). Every database starts as `production`, including the shared Neon database, so the tool cannot write there by accident. The `ae_guard` trigger enforces the same rule for any `DEVELOPMENT_FIXTURE` insert, and the marker row cannot be deleted.
 - is not reachable over HTTP
 - records source `DEVELOPMENT_FIXTURE`
 - is audited
+
+Mark a local or throwaway database with `npm run db:set-environment -- --name development --confirm-host <db host> --reason "…"`. You must retype the host. Shared `*.neon.tech` hosts are refused unless you pass `--allow-shared-host` (use it only for a Neon branch you alone use). The change is audited. On a shared database, authorize access as an Admin instead (§8 step 5).
+
+**Delegation and role changes (concurrency).** Granting or updating a delegation locks the Teacher's and the Course Creator's `user` rows (`FOR SHARE`) and re-reads their roles. A concurrent role change therefore either commits first (and the grant is refused), or waits and then revokes the new grant. In addition, a grant only counts while the course owner still holds TEACHER (`isDelegationEffective`).
 
 ## 5. API changes (`docs/openapi.yaml` 1.0.0 → 1.1.0; still `/api/v1`)
 
@@ -179,10 +184,11 @@ Audit actions added:
 
 ## 6. Migrations, rollback and recovery
 
-| Migration                                 | Kind                  | Notes                                                                                                  |
-| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `20261205000000_four_role_model`          | data only, idempotent | Adds TEACHER and COURSE_CREATOR rows and refreshes descriptions. Never touches users. REVIEWER is kept |
-| `20261205010000_course_access_foundation` | additive DDL          | New enums, tables, indexes, constraints and triggers only                                              |
+| Migration                                     | Kind                  | Notes                                                                                                                                         |
+| --------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261205000000_four_role_model`              | data only, idempotent | Adds TEACHER and COURSE_CREATOR rows and refreshes descriptions. Never touches users. REVIEWER is kept                                        |
+| `20261205010000_course_access_foundation`     | additive DDL          | New enums, tables, indexes, constraints and triggers only                                                                                     |
+| `20261206000000_deployment_environment_guard` | additive DDL          | Single-row `deployment_environment` marker (default `production`); `ae_guard` refuses `DEVELOPMENT_FIXTURE` unless it is `development`/`test` |
 
 **Apply:**
 
@@ -196,7 +202,7 @@ Take a Neon branch or backup first. Never run `migrate reset` against Neon.
 
 **Rollback (recovery only):** `docs/runbooks/rollback-role-permission-update.sql`. It aborts if any course or entitlement exists, or if any user holds TEACHER or COURSE_CREATOR. After it succeeds:
 
-1. Run `DELETE FROM _prisma_migrations WHERE migration_name IN ('20261205000000_four_role_model','20261205010000_course_access_foundation');`
+1. Run `DELETE FROM _prisma_migrations WHERE migration_name IN ('20261205000000_four_role_model','20261205010000_course_access_foundation','20261206000000_deployment_environment_guard');`
 2. Deploy the previous build.
 
 If Phase 2 data must be kept, restore from the Neon branch instead.
@@ -227,7 +233,7 @@ If Phase 2 data must be kept, restore from the Neon branch instead.
    The fourth account stays LEARNER.
 5. Give course creation access, either:
    - as ADMIN: open the Teacher in **User Management** and use **Course creation access → Authorize access**, or
-   - from the CLI: `npm run db:dev-entitlement -- --email teacher1@educomply.test --publish --reason "local testing"`.
+   - from the CLI, only on a database you have marked `development` (see §4): `npm run db:dev-entitlement -- --email teacher1@educomply.test --publish --reason "local testing"`.
 6. Sign in as each user. Each lands on `/admin`, `/teacher`, `/creator` or `/learner` and is refused the other portals.
 7. As the Teacher:
    1. **My Courses → Create new course**, then add modules.
@@ -273,6 +279,30 @@ New or updated automated tests:
 | frontend `portals.test.tsx`                 | 7             |                                                         |
 | frontend `portalRouting.test.tsx`           | 12 (extended) |                                                         |
 | frontend `admin.test.tsx`                   | 32 (updated)  |                                                         |
+
+### 10.1 Independent review and fixes (6 Dec 2026)
+
+An independent review (`docs/reviews/phase1-phase2-code-review.md`, kept with the review evidence) ran the real suites with real dependencies. It found four merge-blocking defects, which branch `fix/role-permission-blockers` fixes:
+
+| Finding | Problem                                                                                                        | Fix                                                                                                                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-01    | A delegation grant racing a role change left an active grant (25/25 concurrent trials)                         | Row locks on both users plus a role re-read in grant and update; grants count only while the owner is a TEACHER; new committed-data DB test (`tests/db/accessConcurrency.test.ts`) |
+| F-02    | `db:dev-entitlement` relied on NODE_ENV only (default `development`) and wrote ACTIVE fixtures to any database | Database-side `deployment_environment` marker (default `production`) enforced by `ae_guard` and the CLI; `db:set-environment` tool; clear refusal under NODE_ENV=production        |
+| F-03    | Prettier, ESLint and one frontend test failed                                                                  | Formatting fixed, unused imports and the `this` alias removed, navigation test matches whole paths                                                                                 |
+| F-04    | `tests/db/access.test.ts` failed on real PostgreSQL (25P02)                                                    | `expectDbError` helper runs each expected violation inside a SAVEPOINT                                                                                                             |
+
+Results after the fixes, with real dependencies and disposable PostgreSQL 17, Redis 8 and Keycloak 26.4 (never Neon):
+
+| Check                                                             | Result                                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `format:check`, `lint`, `db:validate`, `typecheck`, both builds   | ✅ all pass                                                                   |
+| `npm run test -w backend` / `-w frontend` / `test:tools`          | ✅ 265 / 108 / 34 passed                                                      |
+| `npm run test:db` (database marked `test`)                        | ✅ 34/34, including 2 race tests (4 repeated runs, 0 stale grants out of 120) |
+| `test:redis` / `test:keycloak` / `test:e2e`                       | ✅ 4 / 6 / 1 passed                                                           |
+| Live four-role HTTP run (real Keycloak sign-ins)                  | ✅ 76/76 checks                                                               |
+| Dev fixture with NODE_ENV unset on a `production`-marked database | ✅ refused by the CLI, and a direct SQL insert is refused by the trigger      |
+| `prisma migrate diff` (database vs schema)                        | ✅ empty: no drift                                                            |
+| GitHub Actions on the PR                                          | Not yet run: must be green before merging                                     |
 
 ## 11. Figma alignment and deliberate deviations
 

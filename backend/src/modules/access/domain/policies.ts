@@ -74,6 +74,8 @@ export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export interface CourseScope {
   id: string;
   ownerId: string;
+  /** The owner's role right now (loaded from PostgreSQL); null if the owner row is missing. */
+  ownerRole: StoredRoleName | null;
   status: CourseStatus;
 }
 
@@ -182,7 +184,9 @@ export function systemCapabilities(actor: Actor): SystemAction[] {
 // ── Course-level policy ────────────────────────────────────────────────────────────────────
 
 /** A delegated grant counts only if it is active, held by an active COURSE_CREATOR, for this
- * course, and the course is not archived. Revocation therefore applies on the next request. */
+ * course, the course is not archived, and the course owner still holds the TEACHER role (only
+ * Teachers delegate; a grant must never outlive the grantor's role, even if a concurrent role
+ * change missed revoking it). Revocation therefore applies on the next request. */
 export function isDelegationEffective(
   actor: Actor,
   course: CourseScope,
@@ -195,6 +199,7 @@ export function isDelegationEffective(
     delegation.courseId === course.id &&
     actor.role === 'COURSE_CREATOR' &&
     actor.isActive &&
+    course.ownerRole === 'TEACHER' &&
     course.status !== 'ARCHIVED'
   );
 }

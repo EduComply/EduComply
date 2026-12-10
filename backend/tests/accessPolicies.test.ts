@@ -70,9 +70,19 @@ const delegate = actor('creator', 'COURSE_CREATOR');
 const learner = actor('learner', 'LEARNER');
 const admin = actor('admin', 'ADMIN');
 
-const teacherCourse: CourseScope = { id: 'course-t', ownerId: 'teacher', status: 'DRAFT' };
+const teacherCourse: CourseScope = {
+  id: 'course-t',
+  ownerId: 'teacher',
+  ownerRole: 'TEACHER',
+  status: 'DRAFT',
+};
 const publishedCourse: CourseScope = { ...teacherCourse, status: 'PUBLISHED' };
-const indepCourse: CourseScope = { id: 'course-i', ownerId: 'indep', status: 'DRAFT' };
+const indepCourse: CourseScope = {
+  id: 'course-i',
+  ownerId: 'indep',
+  ownerRole: 'COURSE_CREATOR',
+  status: 'DRAFT',
+};
 
 const M1 = { id: 'm1', courseVersionId: 'v1' };
 const M2 = { id: 'm2', courseVersionId: 'v1' };
@@ -416,6 +426,20 @@ describe('Teacher-delegated Course Creator policies', () => {
         delegation: grant(),
       }),
     ).toMatchObject({ status: 404 });
+  });
+
+  it('a grant stops working as soon as the course owner is no longer a TEACHER', () => {
+    // Defence in depth for a role change that races a grant (review finding F-01): even if an
+    // active row survives, it never outlives the grantor's TEACHER role.
+    for (const ownerRole of ['LEARNER', 'COURSE_CREATOR', 'ADMIN', null] as const) {
+      expect(
+        authorizeCourse(delegate, 'content.edit_videos', {
+          course: { ...teacherCourse, ownerRole },
+          delegation: grant(),
+          module: M1,
+        }),
+      ).toMatchObject({ allowed: false, status: 404 });
+    }
   });
 
   it('module actions without a module are refused', () => {

@@ -122,6 +122,8 @@ jobs:
         run: |
           npm run db:migrate:deploy
           npm run db:seed
+          # Throwaway database: allow dev fixtures and the committed-data concurrency tests.
+          npm run db:set-environment -- --name test --confirm-host localhost --reason "CI throwaway database"
       - name: Redis integration tests
         run: npm run test:redis
       - name: Database integration tests (user sync, roles, audit, transactions)
