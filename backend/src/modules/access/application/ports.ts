@@ -188,6 +188,7 @@ export interface AccessReader {
   courseCodeExists(code: string): Promise<boolean>;
   listVersions(courseId: string): Promise<VersionRecord[]>;
   getVersion(courseId: string, versionId: string): Promise<VersionRecord | null>;
+  getVersionById(versionId: string): Promise<VersionRecord | null>;
   listModules(versionId: string): Promise<ModuleRecord[]>;
   /** Modules with the given ids that belong to any version of `courseId`. */
   findModulesInCourse(courseId: string, moduleIds: readonly string[]): Promise<ModuleRecord[]>;

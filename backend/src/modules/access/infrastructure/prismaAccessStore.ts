@@ -175,6 +175,9 @@ function accessTx(db: DbClient): AccessTx {
     getVersion(courseId, versionId) {
       return db.courseVersion.findFirst({ where: { id: versionId, courseId } });
     },
+    getVersionById(versionId) {
+      return db.courseVersion.findUnique({ where: { id: versionId } });
+    },
     listModules(versionId) {
       return db.courseModule.findMany({
         where: { courseVersionId: versionId },

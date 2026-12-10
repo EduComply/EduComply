@@ -55,6 +55,10 @@ export const AccessAudit = {
   CourseCreated: AuditAction.CourseCreated,
   VersionCreated: AuditAction.CourseVersionCreated,
   ModuleCreated: AuditAction.ModuleCreated,
+  VideoCreated: AuditAction.VideoCreated,
+  VideoUpdated: AuditAction.VideoUpdated,
+  VideoDeleted: AuditAction.VideoDeleted,
+  VideosReordered: AuditAction.VideosReordered,
   AccessDenied: AuditAction.AccessDenied,
 } as const;
 

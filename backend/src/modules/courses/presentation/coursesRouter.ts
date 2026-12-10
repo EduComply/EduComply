@@ -4,6 +4,7 @@ import { validate, validated } from '../../../shared/http/validate.js';
 import { requestContext, rethrowAccessError } from '../../access/presentation/accessRouter.js';
 import type { AuthGuards } from '../../auth/presentation/authGuards.js';
 import type { CourseService } from '../application/courseService.js';
+import type { VideoService } from '../application/videoService.js';
 
 const Id = z.uuid();
 const CourseIdParams = z.strictObject({ courseId: Id });
@@ -31,11 +32,44 @@ const ModuleBody = z.strictObject({
   description: z.string().trim().max(5000).optional(),
 });
 
+// ── SCRUM-17 video lessons ──
+const ModuleParams = z.strictObject({ courseId: Id, versionId: Id, moduleId: Id });
+const VideoIdParams = z.strictObject({ videoId: Id });
+const Title = z.string().trim().min(1).max(200);
+const Description = z.string().trim().max(5000);
+/** 1 second to 24 hours. Set from the uploaded file in Sprint 3; entered by hand until then. */
+const Duration = z.number().int().min(1).max(86_400);
+/** Video reference: an object-storage key or an https URL (private delivery in Sprint 3). */
+const StorageKey = z.string().trim().min(1).max(500);
+const WatchPercent = z.number().int().min(1).max(100);
+/** Strict: moduleId, versionId, sequenceOrder or createdById in the body are rejected (400). */
+const VideoBody = z.strictObject({
+  title: Title,
+  description: Description.optional(),
+  durationSeconds: Duration.optional(),
+  storageKey: StorageKey.optional(),
+  requiredWatchPercent: WatchPercent.optional(),
+});
+const VideoPatchBody = z
+  .strictObject({
+    title: Title.optional(),
+    description: Description.nullable().optional(),
+    durationSeconds: Duration.nullable().optional(),
+    storageKey: StorageKey.nullable().optional(),
+    requiredWatchPercent: WatchPercent.optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: 'Change at least one field.' });
+const VideoOrderBody = z.strictObject({ videoIds: z.array(Id).min(1).max(500) });
+
 /** Minimum course ownership, version and module endpoints (Phase 2 foundation). */
-export function coursesRouter(deps: { guards: AuthGuards; courses: CourseService }): Router {
+export function coursesRouter(deps: {
+  guards: AuthGuards;
+  courses: CourseService;
+  videos: VideoService;
+}): Router {
   const router = Router();
   const { authenticated } = deps.guards;
-  const courses = deps.courses;
+  const { courses, videos } = deps;
 
   router.get('/courses', ...authenticated, validate({ query: ListQuery }), async (req, res) => {
     try {
@@ -117,6 +151,123 @@ export function coursesRouter(deps: { guards: AuthGuards; courses: CourseService
               requestContext(req),
             ),
           );
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  // ── SCRUM-17: video lessons ──
+  const moduleVideos = '/courses/:courseId/versions/:versionId/modules/:moduleId/videos';
+
+  router.get(
+    moduleVideos,
+    ...authenticated,
+    validate({ params: ModuleParams }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId, moduleId } = validated<z.infer<typeof ModuleParams>>(
+          req,
+          'params',
+        );
+        res.json({ data: await videos.list(req.auth!.user, courseId, versionId, moduleId) });
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    moduleVideos,
+    ...authenticated,
+    validate({ params: ModuleParams, body: VideoBody }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId, moduleId } = validated<z.infer<typeof ModuleParams>>(
+          req,
+          'params',
+        );
+        const body = validated<z.infer<typeof VideoBody>>(req, 'body');
+        const video = await videos.create(
+          req.auth!.user,
+          courseId,
+          versionId,
+          moduleId,
+          body,
+          requestContext(req),
+        );
+        res.status(201).location(`/api/v1/videos/${video.id}`).json(video);
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.put(
+    `${moduleVideos}/order`,
+    ...authenticated,
+    validate({ params: ModuleParams, body: VideoOrderBody }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId, moduleId } = validated<z.infer<typeof ModuleParams>>(
+          req,
+          'params',
+        );
+        const { videoIds } = validated<z.infer<typeof VideoOrderBody>>(req, 'body');
+        res.json({
+          data: await videos.reorder(
+            req.auth!.user,
+            courseId,
+            versionId,
+            moduleId,
+            videoIds,
+            requestContext(req),
+          ),
+        });
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.get(
+    '/videos/:videoId',
+    ...authenticated,
+    validate({ params: VideoIdParams }),
+    async (req, res) => {
+      try {
+        const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
+        res.json(await videos.get(req.auth!.user, videoId));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/videos/:videoId',
+    ...authenticated,
+    validate({ params: VideoIdParams, body: VideoPatchBody }),
+    async (req, res) => {
+      try {
+        const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
+        const body = validated<z.infer<typeof VideoPatchBody>>(req, 'body');
+        res.json(await videos.update(req.auth!.user, videoId, body, requestContext(req)));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/videos/:videoId',
+    ...authenticated,
+    validate({ params: VideoIdParams }),
+    async (req, res) => {
+      try {
+        const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
+        await videos.remove(req.auth!.user, videoId, requestContext(req));
+        res.status(204).end();
       } catch (err) {
         rethrowAccessError(err);
       }

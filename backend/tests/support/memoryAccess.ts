@@ -150,6 +150,9 @@ export class MemoryAccess implements AccessStore {
       async getVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;
       },
+      async getVersionById(versionId) {
+        return s().versions.find((v) => v.id === versionId) ?? null;
+      },
       async listModules(versionId) {
         return s()
           .modules.filter((m) => m.courseVersionId === versionId)

@@ -21,6 +21,7 @@ import type {
   ModuleRecord,
   PermissionRecord,
   VersionRecord,
+  VideoRecord,
 } from '../../access/application/ports.js';
 import {
   authorizeCourse,
@@ -37,8 +38,13 @@ export interface CourseView extends CourseRecord {
   latestVersionNumber: number | null;
 }
 
+export interface ModuleView extends ModuleRecord {
+  /** SCRUM-17: the module's video lessons, in order. */
+  videos: VideoRecord[];
+}
+
 export interface VersionView extends VersionRecord {
-  modules: ModuleRecord[];
+  modules: ModuleView[];
   /** True when only some modules are visible (SELECTED_MODULES delegation). */
   restricted: boolean;
 }
@@ -180,7 +186,12 @@ export class CourseService {
             (m) => authorizeCourse(actor, 'module.view', { ...resource, module: m }).allowed,
           )
         : modules;
-    return { ...version, modules: visible, restricted: visible.length < modules.length };
+    const videos = await db.listVideos(visible.map((m) => m.id));
+    return {
+      ...version,
+      modules: visible.map((m) => ({ ...m, videos: videos.filter((v) => v.moduleId === m.id) })),
+      restricted: visible.length < modules.length,
+    };
   }
 
   async createModule(

@@ -12,6 +12,11 @@ export const AuditAction = {
   CourseCreated: 'course.created',
   CourseVersionCreated: 'course_version.created',
   ModuleCreated: 'module.created',
+  // Sprint 2 — SCRUM-17 video lessons
+  VideoCreated: 'video.created',
+  VideoUpdated: 'video.updated',
+  VideoDeleted: 'video.deleted',
+  VideosReordered: 'video.reordered',
   CreatorPermissionGranted: 'creator_permission.granted',
   CreatorPermissionUpdated: 'creator_permission.updated',
   CreatorPermissionRevoked: 'creator_permission.revoked',
