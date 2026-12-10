@@ -215,7 +215,7 @@ describe('owner (Teacher with an entitlement)', () => {
     ent.status = 'REVOKED';
     ent.revokedAt = clock.now();
     expect(await code(videos.create(teacher, courseId, versionId, m1, lesson('B'), ctx))).toBe(
-      '403 FORBIDDEN',
+      '403 ENTITLEMENT_REQUIRED',
     );
     expect(await code(videos.list(teacher, courseId, versionId, m1))).toBe('OK');
     expect(await code(videos.get(teacher, v.id))).toBe('OK');

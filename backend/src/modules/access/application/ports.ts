@@ -60,6 +60,11 @@ export interface ModuleRecord {
   updatedAt: Date;
 }
 
+/** SCRUM-17: editable course fields; owner and creator never change here (course_guard). */
+export type CourseChange = Partial<
+  Pick<CourseRecord, 'title' | 'description' | 'status' | 'archivedAt'>
+>;
+
 /** SCRUM-17: a video lesson inside a module of a course version (ER v4 VIDEO). */
 export interface VideoRecord {
   id: string;
@@ -217,6 +222,8 @@ export interface AccessTx extends AccessReader {
   lockEntitlement(id: string): Promise<EntitlementRecord | null>;
   /** FOR SHARE: the course cannot change owner/status while a grant is being written. */
   lockCourse(id: string): Promise<CourseRecord | null>;
+  /** FOR UPDATE: serialises changes to the course row itself (edit, archive). */
+  lockCourseForUpdate(id: string): Promise<CourseRecord | null>;
   /** FOR UPDATE: serialises module ordering within a version. */
   lockVersion(courseId: string, versionId: string): Promise<VersionRecord | null>;
   lockPermission(id: string): Promise<PermissionRecord | null>;
@@ -249,6 +256,7 @@ export interface AccessTx extends AccessReader {
     createdById: string;
   }): Promise<ModuleRecord>;
 
+  updateCourse(id: string, change: CourseChange): Promise<CourseRecord>;
   insertVideo(data: NewVideo): Promise<VideoRecord>;
   updateVideo(id: string, change: VideoChange): Promise<VideoRecord>;
   deleteVideo(id: string): Promise<void>;

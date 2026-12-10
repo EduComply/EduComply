@@ -32,6 +32,16 @@ const ModuleBody = z.strictObject({
   description: z.string().trim().max(5000).optional(),
 });
 
+// ── SCRUM-17 course edit and archive ──
+/** Strict: ownerId, status or courseCode cannot be changed through this body. */
+const CoursePatchBody = z
+  .strictObject({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().trim().max(5000).nullable().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: 'Change at least one field.' });
+const ArchiveBody = z.strictObject({ reason: z.string().trim().min(3).max(500) });
+
 // ── SCRUM-17 video lessons ──
 const ModuleParams = z.strictObject({ courseId: Id, versionId: Id, moduleId: Id });
 const VideoIdParams = z.strictObject({ videoId: Id });
@@ -98,6 +108,36 @@ export function coursesRouter(deps: {
       try {
         const { courseId } = validated<z.infer<typeof CourseIdParams>>(req, 'params');
         res.json(await courses.get(req.auth!.user, courseId));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/courses/:courseId',
+    ...authenticated,
+    validate({ params: CourseIdParams, body: CoursePatchBody }),
+    async (req, res) => {
+      try {
+        const { courseId } = validated<z.infer<typeof CourseIdParams>>(req, 'params');
+        const body = validated<z.infer<typeof CoursePatchBody>>(req, 'body');
+        res.json(await courses.update(req.auth!.user, courseId, body, requestContext(req)));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    '/courses/:courseId/archive',
+    ...authenticated,
+    validate({ params: CourseIdParams, body: ArchiveBody }),
+    async (req, res) => {
+      try {
+        const { courseId } = validated<z.infer<typeof CourseIdParams>>(req, 'params');
+        const { reason } = validated<z.infer<typeof ArchiveBody>>(req, 'body');
+        res.json(await courses.archive(req.auth!.user, courseId, reason, requestContext(req)));
       } catch (err) {
         rethrowAccessError(err);
       }

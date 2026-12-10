@@ -16,6 +16,7 @@ import { AccessError, enforce, notFound } from '../../access/application/errors.
 import type {
   AccessReader,
   AccessStore,
+  AccessTx,
   Clock,
   CourseRecord,
   ModuleRecord,
@@ -53,6 +54,11 @@ export interface CreateCourseInput {
   title: string;
   description?: string | undefined;
   courseCode?: string | undefined;
+}
+
+export interface UpdateCourseInput {
+  title?: string | undefined;
+  description?: string | null | undefined;
 }
 
 export interface CreateModuleInput {
@@ -137,6 +143,72 @@ export class CourseService {
       return course;
     });
     return this.get(user, created.id);
+  }
+
+  /** SCRUM-17: edit title and description (course.update: owner with an entitlement). */
+  async update(
+    user: AuthUser,
+    courseId: string,
+    input: UpdateCourseInput,
+    ctx: RequestContext,
+  ): Promise<CourseView> {
+    await this.store.transaction(async (tx) => {
+      const course = await tx.lockCourseForUpdate(courseId);
+      if (!course) throw notFound();
+      await this.authorizeAudited(tx, user, course, 'course.update', ctx);
+      const change: { title?: string; description?: string | null } = {};
+      if (input.title !== undefined && input.title !== course.title) change.title = input.title;
+      if (input.description !== undefined && input.description !== course.description) {
+        change.description = input.description;
+      }
+      const fields = Object.keys(change);
+      if (fields.length === 0) return;
+      await tx.updateCourse(course.id, change);
+      await tx.audit({
+        action: AccessAudit.CourseUpdated,
+        actorId: user.id,
+        targetType: 'course',
+        targetId: course.id,
+        metadata: { fields },
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+    });
+    return this.get(user, courseId);
+  }
+
+  /**
+   * SCRUM-17: archive a course (course.archive). One-way: the database refuses to reopen an
+   * archived course, and every changing action is refused on it (COURSE_ARCHIVED).
+   */
+  async archive(
+    user: AuthUser,
+    courseId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<CourseView> {
+    await this.store.transaction(async (tx) => {
+      const course = await tx.lockCourseForUpdate(courseId);
+      if (!course) throw notFound();
+      if (course.status === 'ARCHIVED') {
+        // Visible to the owner only; anyone else must not learn that it exists.
+        await this.authorizeAudited(tx, user, course, 'course.view', ctx);
+        throw new AccessError(409, 'COURSE_ARCHIVED', 'The course is already archived.');
+      }
+      await this.authorizeAudited(tx, user, course, 'course.archive', ctx);
+      await tx.updateCourse(course.id, { status: 'ARCHIVED', archivedAt: this.clock.now() });
+      await tx.audit({
+        action: AccessAudit.CourseArchived,
+        actorId: user.id,
+        targetType: 'course',
+        targetId: course.id,
+        reason,
+        metadata: { previousStatus: course.status },
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+    });
+    return this.get(user, courseId);
   }
 
   async listOwned(user: AuthUser, limit: number, cursor?: string) {
@@ -251,6 +323,30 @@ export class CourseService {
       });
       return module;
     });
+  }
+
+  /** authorizeCourse with a best-effort audit of a denied attempt. */
+  private async authorizeAudited(
+    tx: AccessTx,
+    user: AuthUser,
+    course: CourseRecord,
+    action: CourseAction,
+    ctx: RequestContext,
+  ): Promise<void> {
+    const actor = await loadActor(tx, user, this.clock);
+    const decision = authorizeCourse(actor, action, await courseResource(tx, course, user.id));
+    if (!decision.allowed && action !== 'course.view') {
+      await this.store.auditBestEffort({
+        action: AccessAudit.AccessDenied,
+        actorId: user.id,
+        targetType: 'course',
+        targetId: course.id,
+        metadata: { attempted: action, status: decision.status, role: user.role },
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+    }
+    enforce(decision);
   }
 
   private async toView(

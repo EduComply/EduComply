@@ -270,6 +270,10 @@ function accessTx(db: DbClient): AccessTx {
         WHERE id = ${versionId}::uuid AND course_id = ${courseId}::uuid FOR UPDATE`;
       return this.getVersion(courseId, versionId);
     },
+    async lockCourseForUpdate(id) {
+      await db.$queryRaw`SELECT id FROM "course" WHERE id = ${id}::uuid FOR UPDATE`;
+      return this.getCourse(id);
+    },
     async lockModule(versionId, moduleId) {
       await db.$queryRaw`
         SELECT id FROM "module"
@@ -300,6 +304,9 @@ function accessTx(db: DbClient): AccessTx {
     },
     insertModule(data) {
       return db.courseModule.create({ data });
+    },
+    async updateCourse(id, change) {
+      return toCourse(await db.course.update({ where: { id }, data: change }));
     },
     insertVideo(data) {
       return db.video.create({ data });

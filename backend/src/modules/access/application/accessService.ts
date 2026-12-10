@@ -53,6 +53,8 @@ export const AccessAudit = {
   PermissionUpdated: AuditAction.CreatorPermissionUpdated,
   PermissionRevoked: AuditAction.CreatorPermissionRevoked,
   CourseCreated: AuditAction.CourseCreated,
+  CourseUpdated: AuditAction.CourseUpdated,
+  CourseArchived: AuditAction.CourseArchived,
   VersionCreated: AuditAction.CourseVersionCreated,
   ModuleCreated: AuditAction.ModuleCreated,
   VideoCreated: AuditAction.VideoCreated,

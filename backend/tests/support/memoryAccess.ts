@@ -3,6 +3,7 @@ import type {
   AccessStore,
   AccessTx,
   AuditInput,
+  CourseChange,
   CourseRecord,
   EntitlementQuery,
   EntitlementStatusChange,
@@ -220,6 +221,18 @@ export class MemoryAccess implements AccessStore {
       },
       async lockCourse(id) {
         return s().courses.find((c) => c.id === id) ?? null;
+      },
+      async lockCourseForUpdate(id) {
+        return s().courses.find((c) => c.id === id) ?? null;
+      },
+      async updateCourse(id, change: CourseChange) {
+        const row = s().courses.find((c) => c.id === id);
+        if (!row) throw new ConstraintViolation('course_not_found');
+        if (row.status === 'ARCHIVED' && change.status && change.status !== 'ARCHIVED') {
+          throw new ConstraintViolation('course_guard');
+        }
+        Object.assign(row, change, { updatedAt: new Date() });
+        return row;
       },
       async lockVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;

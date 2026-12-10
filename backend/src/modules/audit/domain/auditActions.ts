@@ -10,6 +10,8 @@ export const AuditAction = {
   AuthLogout: 'auth.logout',
   // Phase 2 — ownership, delegation and entitlements (written by modules/access and courses)
   CourseCreated: 'course.created',
+  CourseUpdated: 'course.updated',
+  CourseArchived: 'course.archived',
   CourseVersionCreated: 'course_version.created',
   ModuleCreated: 'module.created',
   // Sprint 2 — SCRUM-17 video lessons
