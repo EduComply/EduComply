@@ -19,7 +19,8 @@ import {
 } from '@/features/access/components';
 import { errorMessage, useResource } from '@/features/admin/useResource';
 import { ApiError } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { formatDate } from '@/lib/format';
+import { thumbFor } from '@/features/access/thumbs';
 
 /**
  * "My Courses" for course owners (Teacher: Figma 319:589; Independent Course Creator: "My Own
@@ -106,85 +107,144 @@ export function OwnedCourseDetailPage({
   return (
     <>
       {back}
-      <CourseHeader course={c} />
-      <ModulesCard course={c} render={(v) => extra?.(c, v)} />
+      <OwnedCourseBody course={c} extra={extra} />
     </>
   );
 }
 
-export function CourseHeader({ course }: { course: Course }) {
+/**
+ * Course hero (Figma 319:1126 / 357:1420): thumbnail, title, status, code, description, figures
+ * and actions. Figures the API does not have yet are passed as "–" by the caller.
+ */
+export function CourseHero({
+  course,
+  meta,
+  stats = [],
+  actions,
+}: {
+  course: Course;
+  meta?: ReactNode;
+  stats?: Array<{ label: string; value: ReactNode }>;
+  actions?: ReactNode;
+}) {
   return (
-    <Card>
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h2 className="page-title">{course.title}</h2>
-          <p className="muted page-description">
-            {course.courseCode} · <CourseStatusBadge status={course.status} /> · Owner{' '}
-            {course.owner?.displayName ?? '—'} · Created {formatDateTime(course.createdAt)}
-          </p>
-          {course.description && <p>{course.description}</p>}
+    <section className="course-hero" aria-labelledby="course-hero-title">
+      <span className={`course-hero-thumb ${thumbFor(course.id)}`} aria-hidden="true">
+        <Icon name="book" size={36} />
+      </span>
+      <div className="course-hero-body">
+        <div className="course-hero-heading">
+          <h2 id="course-hero-title" className="page-title">
+            {course.title}
+          </h2>
+          <CourseStatusBadge status={course.status} />
+          <span className="muted">{course.courseCode}</span>
         </div>
+        {meta}
+        {course.description && <p className="course-hero-description">{course.description}</p>}
+        {stats.length > 0 && (
+          <dl className="course-stats">
+            {stats.map((s) => (
+              <div key={s.label}>
+                <dt>{s.label}</dt>
+                <dd>{s.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {actions && <div className="course-hero-actions">{actions}</div>}
       </div>
-    </Card>
+    </section>
   );
 }
 
-/** Modules of the draft version (or the latest one) with an "add module" form for owners. */
-function ModulesCard({
+/** Owner view: hero, modules of the draft version, learner snapshot and (Teacher) delegation. */
+function OwnedCourseBody({
   course,
-  render,
+  extra,
 }: {
   course: Course;
-  render: (version: CourseVersion | null) => ReactNode;
+  extra?: (course: Course, version: CourseVersion | null) => ReactNode;
 }) {
   const versionId = course.draftVersionId;
-  const [rev, setRev] = useState(0);
-  const refresh = () => setRev((r) => r + 1);
-  const version = useResource(`version|${course.id}|${versionId}|${rev}`, (signal) =>
+  const version = useResource(`version|${course.id}|${versionId}`, (signal) =>
     versionId ? getCourseVersion(course.id, versionId, signal) : Promise.resolve(null),
   );
+  const modules = version.status === 'ok' ? (version.data?.modules ?? []) : null;
   const canAdd = course.access.actions.includes('module.create') && !!versionId;
 
   return (
     <>
-      <Card title={versionId ? 'Modules — draft version' : 'Modules'}>
-        {version.status === 'loading' && <LoadingState label="Loading modules…" />}
-        {version.status === 'error' && (
-          <p className="alert alert-error">{errorMessage(version.error)}</p>
-        )}
-        {version.status === 'ok' && (
-          <>
-            {!version.data || version.data.modules.length === 0 ? (
-              <p className="muted">No modules yet.</p>
-            ) : (
-              <ol className="module-list" aria-label="Modules">
-                {version.data.modules.map((m) => (
-                  <li key={m.id}>
-                    <span>
-                      <span className="module-order" aria-hidden="true">
-                        {m.sequenceOrder}
-                      </span>
-                      {m.title}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {canAdd && (
-              <AddModuleForm courseId={course.id} versionId={versionId!} onAdded={refresh} />
-            )}
-            {!canAdd && course.access.relation === 'OWNER' && (
-              <RestrictedNote title="Read-only.">
-                Adding modules needs an active entitlement and a draft version.
-              </RestrictedNote>
-            )}
-            <p className="muted">
-              Video lessons, quizzes and publishing are added in later phases.
-            </p>
-          </>
-        )}
-      </Card>
-      {version.status === 'ok' && render(version.data)}
+      <CourseHero
+        course={course}
+        meta={
+          <p className="muted">
+            Owner {course.owner?.displayName ?? '–'} · created {formatDate(course.createdAt)}
+            {course.latestVersionNumber ? ` · version ${course.latestVersionNumber}` : ''}
+          </p>
+        }
+        stats={[
+          { label: 'Modules', value: modules ? modules.length : '–' },
+          { label: 'Videos', value: '–' },
+          { label: 'Assigned learners', value: '–' },
+          { label: 'Avg. completion', value: '–' },
+        ]}
+        actions={
+          canAdd ? (
+            <Link className="btn btn-primary" to="setup/2" relative="path">
+              Continue course setup
+            </Link>
+          ) : undefined
+        }
+      />
+      <div className="detail-layout">
+        <Card title="Modules & lessons">
+          <p className="muted card-subtitle">Lessons play in this order for learners.</p>
+          {version.status === 'loading' && <LoadingState label="Loading modules…" />}
+          {version.status === 'error' && (
+            <p className="alert alert-error">{errorMessage(version.error)}</p>
+          )}
+          {version.status === 'ok' && (
+            <>
+              {!modules || modules.length === 0 ? (
+                <p className="muted">No modules yet.</p>
+              ) : (
+                <ol className="module-blocks" aria-label="Modules">
+                  {modules.map((m) => (
+                    <li key={m.id} className="module-block">
+                      <p className="strong">
+                        Module {m.sequenceOrder} · {m.title}
+                      </p>
+                      {m.description && <p className="muted">{m.description}</p>}
+                      <p className="muted">Video lessons are added in Training content.</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {canAdd && (
+                <AddModuleForm
+                  courseId={course.id}
+                  versionId={versionId!}
+                  onAdded={version.reload}
+                />
+              )}
+              {!canAdd && course.access.relation === 'OWNER' && (
+                <RestrictedNote title="Read-only.">
+                  Adding modules needs an active entitlement and a draft version.
+                </RestrictedNote>
+              )}
+            </>
+          )}
+        </Card>
+        <Card title="Learner snapshot">
+          <EmptyState
+            icon="chart"
+            title="No learner data yet"
+            message="Completion figures appear once learners are assigned to the published course."
+          />
+        </Card>
+      </div>
+      {version.status === 'ok' && extra?.(course, version.data)}
     </>
   );
 }

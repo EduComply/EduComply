@@ -18,6 +18,7 @@ import {
   type EffectivePermissions,
   type EffectiveState,
 } from './accessApi';
+import { thumbFor } from './thumbs';
 
 const STATE_CLASS: Record<EffectiveState, string> = {
   NONE: 'status-none',
@@ -111,11 +112,6 @@ export function EntitlementSummary({
     </div>
   );
 }
-
-/** Thumbnail colours (Figma "My Courses" 319:589); picked from the course id, not invented data. */
-const THUMBS = ['thumb-amber', 'thumb-violet', 'thumb-green', 'thumb-teal', 'thumb-slate'];
-const thumbFor = (id: string) =>
-  THUMBS[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % THUMBS.length]!;
 
 type StatusFilter = 'ALL' | CourseStatus;
 const FILTERS: Array<{ value: StatusFilter; label: string }> = [

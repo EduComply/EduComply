@@ -316,6 +316,27 @@ describe('Teacher portal', () => {
     );
   });
 
+  it('Course Details: hero with real module count and "–" for figures not in the API', async () => {
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/courses/course-1': () => json(200, COURSE),
+      '/api/v1/courses/course-1/versions/v1': () => json(200, VERSION),
+      '/api/v1/courses/course-1/creator-permissions': () => json(200, { data: [] }),
+    });
+    renderApp('/teacher/courses/course-1');
+    expect(await screen.findByRole('heading', { name: 'Inclusive Communication' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Modules', { selector: 'dt' })).toBeTruthy());
+    const stat = (label: string) =>
+      screen.getByText(label, { selector: 'dt' }).parentElement!.querySelector('dd')!.textContent;
+    await waitFor(() => expect(stat('Modules')).toBe('2'));
+    expect(stat('Assigned learners')).toBe('–');
+    expect(stat('Avg. completion')).toBe('–');
+    expect(screen.getByText('Module 2 · In practice')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Continue course setup' }).getAttribute('href')).toBe(
+      '/teacher/courses/course-1/setup/2',
+    );
+  });
+
   it('a course the Teacher cannot see shows "Course not found" (server 404)', async () => {
     mockFetch({
       '/api/v1/me': () => json(200, TEACHER),
@@ -349,6 +370,29 @@ describe('Course Creator portal', () => {
     expect(screen.getByText(/Module 2: In practice/)).toBeTruthy();
     expect(screen.getByText('Create or edit quizzes')).toBeTruthy();
     expect(screen.queryByText('Create or edit videos')).toBeNull();
+  });
+
+  it('assigned course detail lists only shared modules and what the creator may not do', async () => {
+    const DELEGATED = {
+      ...COURSE,
+      access: { relation: 'DELEGATED', actions: ['course.view'], permission: GRANT },
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, CREATOR),
+      '/api/v1/courses/course-1': () => json(200, DELEGATED),
+      '/api/v1/courses/course-1/versions/v1': () =>
+        json(200, { ...VERSION, restricted: true, modules: [VERSION.modules[1]] }),
+    });
+    renderApp('/creator/assigned/course-1');
+    expect(await screen.findByText('Module 2 · In practice', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/Understanding/)).toBeNull();
+    expect(screen.getByText(/Other modules of this course are not shared/)).toBeTruthy();
+    const rows = within(screen.getByRole('list', { name: 'Your permissions' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent?.trim());
+    expect(rows).toContain('Allowed: View content');
+    expect(rows).toContain('Not allowed: Create or edit videos');
+    expect(rows).toContain('Not allowed: Publish the course');
   });
 
   it('assigned course cards show the Teacher and filter by search', async () => {

@@ -6,12 +6,14 @@ import {
   getCourse,
   getCourseVersion,
   getMyDelegatedAccess,
+  PERMISSION_LABELS,
+  type Course,
   type CreatorPermission,
 } from '@/features/access/accessApi';
-import { PermissionChips, RestrictedNote, ScopeSummary } from '@/features/access/components';
+import { PermissionChips, RestrictedNote } from '@/features/access/components';
 import { errorMessage, useResource } from '@/features/admin/useResource';
 import {
-  CourseHeader,
+  CourseHero,
   OwnedCourseDetailPage,
   OwnedCoursesPage,
 } from '@/features/shared/OwnedCoursePages';
@@ -170,61 +172,110 @@ export function AssignedCourseDetailPage() {
   }
   const c = course.data;
   const permission = c.access.permission;
+  const versionId = permission?.courseVersionId ?? c.draftVersionId;
   return (
     <>
       {back}
-      <CourseHeader course={c} />
-      {permission && (
-        <Card title="Your delegated access">
-          <ScopeSummary permission={permission} />
-          <PermissionChips permission={permission} />
-        </Card>
-      )}
-      <AssignedModules
-        courseId={c.id}
-        versionId={permission?.courseVersionId ?? c.draftVersionId}
-      />
-      <RestrictedNote title="Delegated access.">
-        You cannot publish this course, change its structure, assign learners, see learner data or
-        give access to others. Video and quiz editing arrive with content management.
-      </RestrictedNote>
+      <AssignedCourseBody course={c} permission={permission} versionId={versionId} />
     </>
   );
 }
 
-function AssignedModules({ courseId, versionId }: { courseId: string; versionId: string | null }) {
-  const version = useResource(`assigned-version|${courseId}|${versionId}`, (signal) =>
-    versionId ? getCourseVersion(courseId, versionId, signal) : Promise.resolve(null),
-  );
+/** What the delegated Course Creator may and may not do (Figma 357:1420 "Your permissions"). */
+function PermissionList({ permission }: { permission: CreatorPermission | undefined }) {
+  const rows: Array<{ label: string; allowed: boolean }> = [
+    ...PERMISSION_LABELS.map((p) => ({ label: p.label, allowed: !!permission?.[p.key] })),
+    { label: 'Publish the course', allowed: false },
+    { label: 'Assign learners', allowed: false },
+    { label: 'View learner results', allowed: false },
+  ];
   return (
-    <Card title="Modules you can work on">
-      {version.status === 'loading' && <LoadingState label="Loading modules…" />}
-      {version.status === 'error' && (
-        <p className="alert alert-error">{errorMessage(version.error)}</p>
-      )}
-      {version.status === 'ok' &&
-        (!version.data || version.data.modules.length === 0 ? (
-          <p className="muted">No modules are available to you yet.</p>
-        ) : (
+    <ul className="permission-list" aria-label="Your permissions">
+      {rows.map((r) => (
+        <li key={r.label} className={r.allowed ? 'is-allowed' : 'is-denied'}>
+          <Icon name={r.allowed ? 'check' : 'x'} size={16} />
+          <span className="sr-only">{r.allowed ? 'Allowed:' : 'Not allowed:'}</span> {r.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AssignedCourseBody({
+  course,
+  permission,
+  versionId,
+}: {
+  course: Course;
+  permission: CreatorPermission | undefined;
+  versionId: string | null;
+}) {
+  const version = useResource(`assigned-version|${course.id}|${versionId}`, (signal) =>
+    versionId ? getCourseVersion(course.id, versionId, signal) : Promise.resolve(null),
+  );
+  const modules = version.status === 'ok' ? (version.data?.modules ?? []) : [];
+  return (
+    <>
+      <CourseHero
+        course={course}
+        meta={
           <>
-            <ol className="module-list" aria-label="Modules">
-              {version.data.modules.map((m) => (
-                <li key={m.id}>
-                  <span>
-                    <span className="module-order" aria-hidden="true">
-                      {m.sequenceOrder}
-                    </span>
-                    {m.title}
-                  </span>
+            <p className="muted">Teacher: {course.owner?.displayName ?? '–'}</p>
+            {permission && (
+              <ul className="chip-list" aria-label="Access">
+                <li className="chip chip-success">Active access</li>
+                <li className="chip">
+                  {permission.scopeType === 'ENTIRE_COURSE'
+                    ? 'Entire course'
+                    : `${permission.modules.length} ${permission.modules.length === 1 ? 'module' : 'modules'} assigned`}
                 </li>
-              ))}
-            </ol>
-            {version.data.restricted && (
-              <p className="muted">Other modules of this course are not shared with you.</p>
+                <li className="chip">Granted {formatDate(permission.grantedAt)}</li>
+              </ul>
             )}
           </>
-        ))}
-    </Card>
+        }
+      />
+      <div className="detail-layout">
+        <Card title="Modules">
+          <p className="muted card-subtitle">You can work only on modules assigned to you.</p>
+          {version.status === 'loading' && <LoadingState label="Loading modules…" />}
+          {version.status === 'error' && (
+            <p className="alert alert-error">{errorMessage(version.error)}</p>
+          )}
+          {version.status === 'ok' &&
+            (modules.length === 0 ? (
+              <p className="muted">No modules are available to you yet.</p>
+            ) : (
+              <>
+                <ol className="module-blocks" aria-label="Modules">
+                  {modules.map((m) => (
+                    <li key={m.id} className="module-block">
+                      <p className="strong">
+                        Module {m.sequenceOrder} · {m.title}{' '}
+                        <span className="chip">Assigned to you</span>
+                      </p>
+                      {m.description && <p className="muted">{m.description}</p>}
+                    </li>
+                  ))}
+                </ol>
+                {version.data?.restricted && (
+                  <p className="muted">
+                    <Icon name="shield" size={14} /> Other modules of this course are not shared
+                    with you.
+                  </p>
+                )}
+              </>
+            ))}
+        </Card>
+        <Card title="Your permissions">
+          <PermissionList permission={permission} />
+        </Card>
+      </div>
+      <RestrictedNote title="Delegated access.">
+        You cannot publish this course, change its structure, assign learners, see learner data or
+        give access to others. Video and quiz editing open here once video lessons are available.
+      </RestrictedNote>
+    </>
   );
 }
 

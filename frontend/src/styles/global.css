@@ -3193,3 +3193,155 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* SCRUM-21: Course Details (Figma 319:1126 Teacher, 357:1420 Course Creator) */
+.course-hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-5);
+  margin-bottom: var(--ec-space-4);
+  padding: var(--ec-space-4);
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.course-hero-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 240px;
+  height: 140px;
+  border-radius: var(--ec-radius-sm);
+  color: #fff;
+}
+
+.course-hero-body {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.course-hero-body p {
+  margin: 0;
+}
+
+.course-hero-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.course-hero-heading .page-title {
+  margin: 0;
+}
+
+.course-hero-description {
+  max-width: 70ch;
+}
+
+.course-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 4px 0 0;
+}
+
+.course-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.course-stats dt {
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-xs);
+}
+
+.course-stats dd {
+  margin: 0;
+  font-size: var(--ec-text-lg);
+  font-weight: 700;
+}
+
+.course-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-3);
+  margin-top: 4px;
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--ec-space-4);
+  align-items: start;
+  margin-bottom: var(--ec-space-4);
+}
+
+.card-subtitle {
+  margin: -6px 0 var(--ec-space-3);
+  font-size: var(--ec-text-sm);
+}
+
+.module-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 var(--ec-space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.module-block {
+  padding: 12px 14px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.module-block p {
+  margin: 0 0 2px;
+}
+
+.chip-success {
+  background: #e6f8ef;
+  color: #11795a;
+}
+
+.permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permission-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.permission-list .is-allowed svg {
+  color: var(--ec-success);
+}
+
+.permission-list .is-denied svg {
+  color: #dc2626;
+}
+
+@media (max-width: 960px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .course-hero-thumb {
+    width: 100%;
+    height: 120px;
+  }
+}
