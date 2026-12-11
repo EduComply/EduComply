@@ -5,7 +5,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { ConfirmDialog } from '@/features/admin/components';
 import { errorMessage, useResource } from '@/features/admin/useResource';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import {
   COURSE_STATUS_LABEL,
   createCourse,
@@ -112,9 +112,30 @@ export function EntitlementSummary({
   );
 }
 
-/** Owned-course list (Figma "My Courses" 319:589) for Teachers and Independent Creators. */
+/** Thumbnail colours (Figma "My Courses" 319:589); picked from the course id, not invented data. */
+const THUMBS = ['thumb-amber', 'thumb-violet', 'thumb-green', 'thumb-teal', 'thumb-slate'];
+const thumbFor = (id: string) =>
+  THUMBS[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % THUMBS.length]!;
+
+type StatusFilter = 'ALL' | CourseStatus;
+const FILTERS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'ALL', label: 'All' },
+  { value: 'DRAFT', label: 'Draft' },
+  { value: 'PUBLISHED', label: 'Published' },
+  { value: 'ARCHIVED', label: 'Archived' },
+];
+
+/**
+ * Owned-course list (Figma "My Courses" 319:589) for Teachers and Independent Creators:
+ * search, status filters with counts, and a course table. Learner and completion figures come
+ * with learner assignments (Sprint 3), so they show "–" rather than invented numbers.
+ */
 export function OwnedCourseList({ basePath }: { basePath: string }) {
-  const courses = useResource('owned-courses', (signal) => listOwnedCourses({ limit: 50 }, signal));
+  const courses = useResource('owned-courses', (signal) =>
+    listOwnedCourses({ limit: 100 }, signal),
+  );
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StatusFilter>('ALL');
   if (courses.status === 'loading') return <LoadingState label="Loading your courses…" />;
   if (courses.status === 'error') {
     return (
@@ -129,47 +150,111 @@ export function OwnedCourseList({ basePath }: { basePath: string }) {
       />
     );
   }
-  if (courses.data.data.length === 0) {
+  const all = courses.data.data;
+  if (all.length === 0) {
     return (
       <EmptyState icon="book" title="No courses yet" message="Courses you create appear here." />
     );
   }
+  const count = (f: StatusFilter) => all.filter((c) => f === 'ALL' || c.status === f).length;
+  const q = query.trim().toLowerCase();
+  const shown = all.filter(
+    (c) =>
+      (filter === 'ALL' || c.status === filter) &&
+      (!q || c.title.toLowerCase().includes(q) || c.courseCode.toLowerCase().includes(q)),
+  );
+
   return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <caption className="sr-only">Your courses</caption>
-        <thead>
-          <tr>
-            <th scope="col">Course</th>
-            <th scope="col">Code</th>
-            <th scope="col">Status</th>
-            <th scope="col">Version</th>
-            <th scope="col">Created</th>
-            <th scope="col">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {courses.data.data.map((c: Course) => (
-            <tr key={c.id}>
-              <td className="strong">{c.title}</td>
-              <td>{c.courseCode}</td>
-              <td>
-                <CourseStatusBadge status={c.status} />
-              </td>
-              <td>{c.latestVersionNumber ? `v${c.latestVersionNumber}` : '—'}</td>
-              <td>{formatDateTime(c.createdAt)}</td>
-              <td>
-                <Link to={`${basePath}/${c.id}`} aria-label={`Open ${c.title}`}>
-                  Open
-                </Link>
-              </td>
-            </tr>
+    <>
+      <div className="course-toolbar">
+        <label className="search-field">
+          <Icon name="search" size={16} />
+          <span className="sr-only">Search your courses</span>
+          <input
+            type="search"
+            className="input"
+            placeholder="Search your courses"
+            value={query}
+            maxLength={100}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="segmented" role="group" aria-label="Filter by status">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={filter === f.value}
+              onClick={() => setFilter(f.value)}
+            >
+              {f.label} <span className="segmented-count">{count(f.value)}</span>
+            </button>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </div>
+      </div>
+      {shown.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title="No matching courses"
+          message="Try another search or status filter."
+        />
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table course-table">
+            <caption className="sr-only">Your courses</caption>
+            <thead>
+              <tr>
+                <th scope="col">Course</th>
+                <th scope="col">Code</th>
+                <th scope="col">Version</th>
+                <th scope="col">Learners</th>
+                <th scope="col">Completion</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((c: Course) => (
+                <tr key={c.id}>
+                  <td>
+                    <div className="course-cell">
+                      <span className={`course-thumb ${thumbFor(c.id)}`} aria-hidden="true">
+                        <Icon name="book" size={20} />
+                      </span>
+                      <div>
+                        <p className="course-cell-title">{c.title}</p>
+                        {c.description && <p className="muted clamp-2">{c.description}</p>}
+                        <p className="muted">
+                          {c.status === 'ARCHIVED' && c.archivedAt
+                            ? `Archived ${formatDate(c.archivedAt)}`
+                            : `Updated ${formatDate(c.updatedAt)}`}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{c.courseCode}</td>
+                  <td>{c.latestVersionNumber ? `v${c.latestVersionNumber}` : '–'}</td>
+                  <td>–</td>
+                  <td>–</td>
+                  <td>
+                    <CourseStatusBadge status={c.status} />
+                  </td>
+                  <td>
+                    <Link
+                      className="btn-link"
+                      to={`${basePath}/${c.id}`}
+                      aria-label={`View details of ${c.title}`}
+                    >
+                      View details
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 

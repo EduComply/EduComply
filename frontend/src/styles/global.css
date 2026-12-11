@@ -2769,3 +2769,115 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* SCRUM-21: My Courses (Figma 319:589) */
+.course-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ec-space-3);
+  margin-bottom: var(--ec-space-4);
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface);
+}
+
+.segmented button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ec-text-muted);
+  font: inherit;
+  font-size: var(--ec-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--ec-topbar-bg);
+  color: var(--ec-primary);
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--ec-primary);
+  outline-offset: 1px;
+}
+
+.segmented-count {
+  margin-left: 4px;
+  font-size: var(--ec-text-xs);
+}
+
+.course-cell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 260px;
+}
+
+.course-cell p {
+  margin: 0;
+}
+
+.course-cell-title {
+  color: var(--ec-primary);
+  font-weight: 700;
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.course-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 96px;
+  height: 56px;
+  border-radius: 6px;
+  color: #fff;
+}
+
+.thumb-amber {
+  background: linear-gradient(135deg, #f5b335, #e07b14);
+}
+
+.thumb-violet {
+  background: linear-gradient(135deg, #b57cf2, #7c3ed8);
+}
+
+.thumb-green {
+  background: linear-gradient(135deg, #34c38f, #138a5c);
+}
+
+.thumb-teal {
+  background: linear-gradient(135deg, #2ec4c4, #1f4f8f);
+}
+
+.thumb-slate {
+  background: linear-gradient(135deg, #94a3b8, #475569);
+}
+
+@media (max-width: 600px) {
+  .course-thumb {
+    width: 64px;
+    height: 44px;
+  }
+
+  .course-cell {
+    min-width: 200px;
+  }
+}

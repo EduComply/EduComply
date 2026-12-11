@@ -182,6 +182,39 @@ describe('Teacher portal', () => {
     });
   });
 
+  it('My Courses: search and status filters with counts; no invented learner figures', async () => {
+    const PUBLISHED = {
+      ...COURSE,
+      id: 'course-2',
+      title: 'Respect at Work',
+      courseCode: 'RESP-101',
+      status: 'PUBLISHED',
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/permissions': () => json(200, perms()),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE, PUBLISHED], page: { nextCursor: null, limit: 100 } }),
+    });
+    renderApp('/teacher/courses');
+    const table = await screen.findByRole('table', { name: 'Your courses' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    const filters = screen.getByRole('group', { name: 'Filter by status' });
+    expect(within(filters).getByRole('button', { name: 'Published 1' })).toBeTruthy();
+    fireEvent.click(within(filters).getByRole('button', { name: 'Draft 1' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('Inclusive Communication')).toBeTruthy();
+    fireEvent.click(within(filters).getByRole('button', { name: 'All 2' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search your courses' }), {
+      target: { value: 'resp' },
+    });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(
+      within(table).getByRole('link', { name: 'View details of Respect at Work' }),
+    ).toHaveProperty('pathname', '/teacher/courses/course-2');
+    expect(within(table).getAllByText('–').length).toBeGreaterThan(0);
+  });
+
   it('Course Creators page: a table of grants, with "–" for last activity (F-16)', async () => {
     mockFetch({
       '/api/v1/me': () => json(200, TEACHER),
