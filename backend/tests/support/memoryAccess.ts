@@ -3,6 +3,7 @@ import type {
   AccessStore,
   AccessTx,
   AuditInput,
+  CourseChange,
   CourseRecord,
   EntitlementQuery,
   EntitlementStatusChange,
@@ -10,8 +11,11 @@ import type {
   NewEntitlement,
   NewPermission,
   PermissionRecord,
+  NewVideo,
   UserBrief,
   VersionRecord,
+  VideoChange,
+  VideoRecord,
 } from '../../src/modules/access/application/ports.js';
 import type { EntitlementRecord } from '../../src/modules/access/domain/entitlements.js';
 import type { AuthUser } from '../../src/modules/auth/application/ports.js';
@@ -20,6 +24,7 @@ interface State {
   courses: CourseRecord[];
   versions: VersionRecord[];
   modules: ModuleRecord[];
+  videos: VideoRecord[];
   permissions: PermissionRecord[];
   entitlements: EntitlementRecord[];
   audit: AuditInput[];
@@ -48,6 +53,7 @@ export class MemoryAccess implements AccessStore {
     courses: [],
     versions: [],
     modules: [],
+    videos: [],
     permissions: [],
     entitlements: [],
     audit: [],
@@ -142,13 +148,32 @@ export class MemoryAccess implements AccessStore {
           .versions.filter((v) => v.courseId === courseId)
           .sort((a, b) => a.versionNumber - b.versionNumber);
       },
+      async listVersionsForCourses(courseIds) {
+        const wanted = new Set(courseIds);
+        return s()
+          .versions.filter((v) => wanted.has(v.courseId))
+          .sort((a, b) => a.versionNumber - b.versionNumber);
+      },
       async getVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;
+      },
+      async getVersionById(versionId) {
+        return s().versions.find((v) => v.id === versionId) ?? null;
       },
       async listModules(versionId) {
         return s()
           .modules.filter((m) => m.courseVersionId === versionId)
           .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+      },
+      async listVideos(moduleIds) {
+        return s()
+          .videos.filter((v) => moduleIds.includes(v.moduleId))
+          .sort(
+            (a, b) => a.moduleId.localeCompare(b.moduleId) || a.sequenceOrder - b.sequenceOrder,
+          );
+      },
+      async getVideo(id) {
+        return s().videos.find((v) => v.id === id) ?? null;
       },
       async findModulesInCourse(courseId, ids) {
         const versions = new Set(
@@ -203,11 +228,70 @@ export class MemoryAccess implements AccessStore {
       async lockCourse(id) {
         return s().courses.find((c) => c.id === id) ?? null;
       },
+      async lockCourseForUpdate(id) {
+        return s().courses.find((c) => c.id === id) ?? null;
+      },
+      async updateCourse(id, change: CourseChange) {
+        const row = s().courses.find((c) => c.id === id);
+        if (!row) throw new ConstraintViolation('course_not_found');
+        if (row.status === 'ARCHIVED' && change.status && change.status !== 'ARCHIVED') {
+          throw new ConstraintViolation('course_guard');
+        }
+        Object.assign(row, change, { updatedAt: new Date() });
+        return row;
+      },
       async lockVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;
       },
       async lockPermission(id) {
         return perm(id);
+      },
+      async lockModule(versionId, moduleId) {
+        return (
+          s().modules.find((m) => m.id === moduleId && m.courseVersionId === versionId) ?? null
+        );
+      },
+      async lockVideo(id) {
+        return s().videos.find((v) => v.id === id) ?? null;
+      },
+      async insertVideo(data: NewVideo) {
+        const version = s().versions.find((v) => v.id === data.courseVersionId);
+        if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
+        const module = s().modules.find((m) => m.id === data.moduleId);
+        if (!module || module.courseVersionId !== data.courseVersionId) {
+          throw new ConstraintViolation('video_module_id_course_version_id_fkey');
+        }
+        if (
+          s().videos.some(
+            (v) => v.moduleId === data.moduleId && v.sequenceOrder === data.sequenceOrder,
+          )
+        ) {
+          throw new ConstraintViolation('video_module_id_sequence_order_key');
+        }
+        const now = new Date();
+        const row: VideoRecord = { id: self.nextId(), ...data, createdAt: now, updatedAt: now };
+        s().videos.push(row);
+        return row;
+      },
+      async updateVideo(id, change: VideoChange) {
+        const row = s().videos.find((v) => v.id === id);
+        if (!row) throw new ConstraintViolation('video_not_found');
+        const version = s().versions.find((v) => v.id === row.courseVersionId);
+        if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
+        Object.assign(row, change, { updatedAt: new Date() });
+        return row;
+      },
+      async deleteVideo(id) {
+        const row = s().videos.find((v) => v.id === id);
+        const version = s().versions.find((v) => v.id === row?.courseVersionId);
+        if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
+        s().videos = s().videos.filter((v) => v.id !== id);
+      },
+      async reorderVideos(moduleId, orderedIds) {
+        orderedIds.forEach((id, i) => {
+          const row = s().videos.find((v) => v.id === id && v.moduleId === moduleId);
+          if (row) row.sequenceOrder = i + 1;
+        });
       },
       async insertEntitlement(data: NewEntitlement) {
         const holder = self.users.get(data.userId);
