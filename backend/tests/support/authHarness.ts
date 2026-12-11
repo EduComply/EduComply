@@ -9,6 +9,7 @@ import {
 import type { Clock } from '../../src/modules/access/application/ports.js';
 import { AuthService } from '../../src/modules/auth/application/authService.js';
 import { CourseService } from '../../src/modules/courses/application/courseService.js';
+import { SegmentService } from '../../src/modules/courses/application/segmentService.js';
 import { VideoService } from '../../src/modules/courses/application/videoService.js';
 import {
   RedisLoginStateRepository,
@@ -57,6 +58,7 @@ export function buildAuthApp(
     access,
     courses: new CourseService(store, clock, (db, list) => access.permissionViews(db, list)),
     videos: new VideoService(store, clock),
+    segments: new SegmentService(store, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,

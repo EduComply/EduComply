@@ -19,6 +19,13 @@ export const AuditAction = {
   VideoUpdated: 'video.updated',
   VideoDeleted: 'video.deleted',
   VideosReordered: 'video.reordered',
+  // Sprint 2 — SCRUM-61 sensitive video segments
+  SegmentCreated: 'video_segment.created',
+  SegmentUpdated: 'video_segment.updated',
+  SegmentDeleted: 'video_segment.deleted',
+  SegmentSubmitted: 'video_segment.submitted',
+  SegmentApproved: 'video_segment.approved',
+  SegmentRejected: 'video_segment.rejected',
   CreatorPermissionGranted: 'creator_permission.granted',
   CreatorPermissionUpdated: 'creator_permission.updated',
   CreatorPermissionRevoked: 'creator_permission.revoked',

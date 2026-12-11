@@ -260,6 +260,9 @@ export class CourseService {
       });
       const modules = await tx.listModules(source.id);
       const videos = await tx.listVideos(modules.map((m) => m.id));
+      // SCRUM-61: sensitive segments come along unchanged, with their review state — the lesson
+      // and the segment are the same content that was approved.
+      const segments = await tx.listSegments(videos.map((v) => v.id));
       let videoCount = 0;
       for (const m of modules) {
         const copy = await tx.insertModule({
@@ -270,7 +273,7 @@ export class CourseService {
           createdById: user.id,
         });
         for (const v of videos.filter((x) => x.moduleId === m.id)) {
-          await tx.insertVideo({
+          const videoCopy = await tx.insertVideo({
             courseVersionId: draft.id,
             moduleId: copy.id,
             title: v.title,
@@ -281,6 +284,21 @@ export class CourseService {
             requiredWatchPercent: v.requiredWatchPercent,
             createdById: user.id,
           });
+          for (const g of segments.filter((x) => x.videoId === v.id)) {
+            const copied = await tx.insertSegment({
+              videoId: videoCopy.id,
+              startSeconds: g.startSeconds,
+              endSeconds: g.endSeconds,
+              warningText: g.warningText,
+              status: g.status,
+              approvedById: g.approvedById,
+              approvedAt: g.approvedAt,
+              createdById: g.createdById,
+            });
+            if (g.reviewComment !== null) {
+              await tx.updateSegment(copied.id, { reviewComment: g.reviewComment });
+            }
+          }
           videoCount += 1;
         }
       }
@@ -295,6 +313,7 @@ export class CourseService {
           copiedFromVersionId: source.id,
           modules: modules.length,
           videos: videoCount,
+          segments: segments.length,
         },
         requestId: ctx.requestId,
         ip: ctx.ip,

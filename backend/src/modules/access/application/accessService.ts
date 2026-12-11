@@ -61,6 +61,12 @@ export const AccessAudit = {
   VideoUpdated: AuditAction.VideoUpdated,
   VideoDeleted: AuditAction.VideoDeleted,
   VideosReordered: AuditAction.VideosReordered,
+  SegmentCreated: AuditAction.SegmentCreated,
+  SegmentUpdated: AuditAction.SegmentUpdated,
+  SegmentDeleted: AuditAction.SegmentDeleted,
+  SegmentSubmitted: AuditAction.SegmentSubmitted,
+  SegmentApproved: AuditAction.SegmentApproved,
+  SegmentRejected: AuditAction.SegmentRejected,
   AccessDenied: AuditAction.AccessDenied,
 } as const;
 

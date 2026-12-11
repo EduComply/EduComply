@@ -152,7 +152,21 @@ export class VideoService {
       const change: VideoChange = {};
       if (input.title !== undefined) change.title = input.title;
       if (input.description !== undefined) change.description = input.description;
-      if (input.durationSeconds !== undefined) change.durationSeconds = input.durationSeconds;
+      if (input.durationSeconds !== undefined) {
+        // SCRUM-61: the lesson must stay long enough for its sensitive segments.
+        const last = (await tx.listSegments([video.id])).reduce(
+          (max, g) => Math.max(max, g.endSeconds),
+          0,
+        );
+        if (last > 0 && (input.durationSeconds === null || input.durationSeconds < last)) {
+          throw new AccessError(
+            409,
+            'SEGMENTS_OUTSIDE_DURATION',
+            `This lesson has sensitive segments up to ${last} seconds; change or remove them first.`,
+          );
+        }
+        change.durationSeconds = input.durationSeconds;
+      }
       if (input.storageKey !== undefined) change.storageKey = input.storageKey;
       if (input.requiredWatchPercent !== undefined) {
         change.requiredWatchPercent = input.requiredWatchPercent;

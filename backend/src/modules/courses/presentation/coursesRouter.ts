@@ -4,6 +4,7 @@ import { validate, validated } from '../../../shared/http/validate.js';
 import { requestContext, rethrowAccessError } from '../../access/presentation/accessRouter.js';
 import type { AuthGuards } from '../../auth/presentation/authGuards.js';
 import type { CourseService } from '../application/courseService.js';
+import type { SegmentService } from '../application/segmentService.js';
 import type { VideoService } from '../application/videoService.js';
 
 const Id = z.uuid();
@@ -71,15 +72,38 @@ const VideoPatchBody = z
   .refine((b) => Object.keys(b).length > 0, { message: 'Change at least one field.' });
 const VideoOrderBody = z.strictObject({ videoIds: z.array(Id).min(1).max(500) });
 
+// ── SCRUM-61 sensitive video segments ──
+const SegmentIdParams = z.strictObject({ segmentId: Id });
+const Seconds = z.number().int().min(0).max(86_400);
+const WarningText = z.string().trim().min(1).max(500);
+/** Strict: status, approvedBy or videoId in the body are rejected (400). */
+const SegmentBody = z.strictObject({
+  startSeconds: Seconds,
+  endSeconds: Seconds,
+  warningText: WarningText,
+});
+const SegmentPatchBody = z
+  .strictObject({
+    startSeconds: Seconds.optional(),
+    endSeconds: Seconds.optional(),
+    warningText: WarningText.optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: 'Change at least one field.' });
+const ReviewBody = z.strictObject({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  comment: z.string().trim().min(3).max(1000).optional(),
+});
+
 /** Minimum course ownership, version and module endpoints (Phase 2 foundation). */
 export function coursesRouter(deps: {
   guards: AuthGuards;
   courses: CourseService;
   videos: VideoService;
+  segments: SegmentService;
 }): Router {
   const router = Router();
   const { authenticated } = deps.guards;
-  const { courses, videos } = deps;
+  const { courses, videos, segments } = deps;
 
   router.get('/courses', ...authenticated, validate({ query: ListQuery }), async (req, res) => {
     try {
@@ -330,6 +354,96 @@ export function coursesRouter(deps: {
         const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
         await videos.remove(req.auth!.user, videoId, requestContext(req));
         res.status(204).end();
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  // ── SCRUM-61 sensitive video segments ──
+  router.get(
+    '/videos/:videoId/segments',
+    ...authenticated,
+    validate({ params: VideoIdParams }),
+    async (req, res) => {
+      try {
+        const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
+        res.json({ data: await segments.list(req.auth!.user, videoId) });
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    '/videos/:videoId/segments',
+    ...authenticated,
+    validate({ params: VideoIdParams, body: SegmentBody }),
+    async (req, res) => {
+      try {
+        const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
+        const body = validated<z.infer<typeof SegmentBody>>(req, 'body');
+        const segment = await segments.create(req.auth!.user, videoId, body, requestContext(req));
+        res.status(201).location(`/api/v1/segments/${segment.id}`).json(segment);
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/segments/:segmentId',
+    ...authenticated,
+    validate({ params: SegmentIdParams, body: SegmentPatchBody }),
+    async (req, res) => {
+      try {
+        const { segmentId } = validated<z.infer<typeof SegmentIdParams>>(req, 'params');
+        const body = validated<z.infer<typeof SegmentPatchBody>>(req, 'body');
+        res.json(await segments.update(req.auth!.user, segmentId, body, requestContext(req)));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/segments/:segmentId',
+    ...authenticated,
+    validate({ params: SegmentIdParams }),
+    async (req, res) => {
+      try {
+        const { segmentId } = validated<z.infer<typeof SegmentIdParams>>(req, 'params');
+        await segments.remove(req.auth!.user, segmentId, requestContext(req));
+        res.status(204).end();
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    '/segments/:segmentId/submit',
+    ...authenticated,
+    validate({ params: SegmentIdParams }),
+    async (req, res) => {
+      try {
+        const { segmentId } = validated<z.infer<typeof SegmentIdParams>>(req, 'params');
+        res.json(await segments.submit(req.auth!.user, segmentId, requestContext(req)));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    '/segments/:segmentId/review',
+    ...authenticated,
+    validate({ params: SegmentIdParams, body: ReviewBody }),
+    async (req, res) => {
+      try {
+        const { segmentId } = validated<z.infer<typeof SegmentIdParams>>(req, 'params');
+        const body = validated<z.infer<typeof ReviewBody>>(req, 'body');
+        res.json(await segments.review(req.auth!.user, segmentId, body, requestContext(req)));
       } catch (err) {
         rethrowAccessError(err);
       }
