@@ -20,6 +20,8 @@ import { CheckpointService } from './modules/checkpoints/application/checkpointS
 import { PrismaCheckpointStore } from './modules/checkpoints/infrastructure/prismaCheckpointStore.js';
 import { QuestionBankService } from './modules/questionBanks/application/questionBankService.js';
 import { PrismaQuestionBankStore } from './modules/questionBanks/infrastructure/prismaQuestionBankStore.js';
+import { EnrolmentService } from './modules/enrolments/application/enrolmentService.js';
+import { PrismaEnrolmentStore } from './modules/enrolments/infrastructure/prismaEnrolmentStore.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -68,6 +70,8 @@ export interface AppModules {
   lessonQuizzes: LessonQuizService;
   /** Sprint 2 (SCRUM-60): checkpoint questions at video timestamps. */
   checkpoints: CheckpointService;
+  /** Sprint 2 (SCRUM-20): learner assignment, My Courses and notifications. */
+  enrolments: EnrolmentService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -139,6 +143,7 @@ export function createDefaultModules(
       new PrismaCheckpointStore(getPrisma, accessStore),
       systemClock,
     ),
+    enrolments: new EnrolmentService(new PrismaEnrolmentStore(getPrisma, accessStore), systemClock),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,

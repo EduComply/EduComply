@@ -16,6 +16,7 @@ import { VideoService } from '../../src/modules/courses/application/videoService
 import { LessonQuizService } from '../../src/modules/lessonQuizzes/application/lessonQuizService.js';
 import { CheckpointService } from '../../src/modules/checkpoints/application/checkpointService.js';
 import { QuestionBankService } from '../../src/modules/questionBanks/application/questionBankService.js';
+import { EnrolmentService } from '../../src/modules/enrolments/application/enrolmentService.js';
 import {
   RedisLoginStateRepository,
   RedisSessionRepository,
@@ -29,6 +30,7 @@ import { MemoryContentReview } from './memoryContentReview.js';
 import { MemoryLessonQuiz } from './memoryLessonQuiz.js';
 import { MemoryCheckpoint } from './memoryCheckpoint.js';
 import { MemoryQuestionBank } from './memoryQuestionBank.js';
+import { MemoryEnrolments } from './memoryEnrolments.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
 export const PORTAL = 'http://localhost:5173';
@@ -51,6 +53,7 @@ export function buildAuthApp(
   const bankStore = new MemoryQuestionBank(store);
   const quizStore = new MemoryLessonQuiz(store, bankStore);
   const checkpointStore = new MemoryCheckpoint(store, bankStore);
+  const enrolmentStore = new MemoryEnrolments(store);
   users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
     store.transaction((tx) =>
       revokeAccessOnRoleChange(
@@ -77,6 +80,7 @@ export function buildAuthApp(
     questionBanks: new QuestionBankService(bankStore, clock),
     lessonQuizzes: new LessonQuizService(quizStore, clock),
     checkpoints: new CheckpointService(checkpointStore, clock),
+    enrolments: new EnrolmentService(enrolmentStore, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -90,7 +94,19 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users, store, access, reviewStore, bankStore, quizStore, checkpointStore };
+  return {
+    app,
+    redis,
+    idp,
+    users,
+    store,
+    access,
+    reviewStore,
+    bankStore,
+    quizStore,
+    checkpointStore,
+    enrolmentStore,
+  };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */

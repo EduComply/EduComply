@@ -9,6 +9,7 @@ import { contentReviewRouter } from './modules/contentReview/presentation/conten
 import { lessonQuizRouter } from './modules/lessonQuizzes/presentation/lessonQuizRouter.js';
 import { checkpointRouter } from './modules/checkpoints/presentation/checkpointRouter.js';
 import { questionBankRouter } from './modules/questionBanks/presentation/questionBankRouter.js';
+import { enrolmentRouter } from './modules/enrolments/presentation/enrolmentRouter.js';
 import { createAuthGuards } from './modules/auth/presentation/authGuards.js';
 import { authRouter } from './modules/auth/presentation/authRouter.js';
 import { usersRouter } from './modules/users/presentation/usersRouter.js';
@@ -92,6 +93,7 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(API_PREFIX, questionBankRouter({ guards, questionBanks: modules.questionBanks }));
   app.use(API_PREFIX, lessonQuizRouter({ guards, lessonQuizzes: modules.lessonQuizzes }));
   app.use(API_PREFIX, checkpointRouter({ guards, checkpoints: modules.checkpoints }));
+  app.use(API_PREFIX, enrolmentRouter({ guards, enrolments: modules.enrolments }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

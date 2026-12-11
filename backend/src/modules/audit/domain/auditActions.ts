@@ -53,6 +53,9 @@ export const AuditAction = {
   CheckpointCreated: 'checkpoint.created',
   CheckpointUpdated: 'checkpoint.updated',
   CheckpointDeleted: 'checkpoint.deleted',
+  // Sprint 2 — learner assignment and notifications (SCRUM-20)
+  EnrolmentCreated: 'enrolment.created',
+  NotificationRead: 'notification.read',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;

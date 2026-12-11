@@ -27,7 +27,7 @@ Repositories take a `DbClient` (Prisma client **or** transaction client) so a us
 | `access`        | `/me/permissions`, `/entitlements`, `/creator-permissions`, `/course-creators` | Phase 2                | Implemented (central policies)            |
 | `courses`       | `/courses`, versions, modules                                                  | 2                      | Foundation (ownership, versions, modules) |
 | `questionBanks` | `/courses/{courseId}/question-banks`, questions                                | 2                      | Implemented (SCRUM-18)                    |
-| `enrolments`    | `/enrolments`, `/me/enrolments`                                                | 2                      | Planned                                   |
+| `enrolments`    | `/courses/{id}/assignments`, `/me/courses`, `/me/notifications`, `/learners`   | 2                      | Implemented (SCRUM-20)                    |
 | `playback`      | `/playback-sessions`                                                           | 3                      | Planned                                   |
 | `assessments`   | `/assessments`, `/attempts`                                                    | 4                      | Planned                                   |
 | `monitoring`    | `/monitoring-events`, `/flags`                                                 | 5                      | Planned                                   |

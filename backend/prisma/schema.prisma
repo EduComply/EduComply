@@ -90,6 +90,9 @@ model User {
   questionRevisions     QuestionRevision[]        @relation("QuestionRevisionCreatedBy")
   lessonQuizItems       LessonQuizQuestion[]      @relation("LessonQuizQuestionCreatedBy")
   createdCheckpoints    VideoCheckpoint[]         @relation("VideoCheckpointCreatedBy")
+  enrolments            Enrolment[]               @relation("EnrolmentLearner")
+  assignedEnrolments    Enrolment[]               @relation("EnrolmentAssignedBy")
+  notifications         Notification[]
 
   @@index([roleId])
   @@map("user")
@@ -218,6 +221,8 @@ model Course {
   permissions         CourseCreatorPermission[]
   contentReviewEvents ContentReviewEvent[]
   questionBanks       QuestionBank[]
+  enrolments          Enrolment[]
+  notifications       Notification[]
 
   @@index([ownerId])
   @@map("course")
@@ -243,6 +248,7 @@ model CourseVersion {
   createdBy   User                      @relation("VersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   modules     CourseModule[]
   permissions CourseCreatorPermission[]
+  enrolments  Enrolment[]
 
   @@unique([courseId, versionNumber])
   @@unique([id, courseId])
@@ -649,4 +655,75 @@ model VideoCheckpoint {
   @@unique([videoId, timestampSeconds])
   @@index([questionId])
   @@map("video_checkpoint")
+}
+
+// ── Sprint 2: learner assignment and notifications (SCRUM-20) ──────────────────────────────
+// Rules Prisma cannot express (one active enrolment per learner and course, published
+// versions only, owner-only assignment, immutable version pin, no deletes) are hand-written
+// in migration 20261212000000_learner_enrolment.
+
+/// ASSIGNED on creation; later sprints move it on (IN_PROGRESS, COMPLETED). WITHDRAWN and
+/// COMPLETED end the enrolment (ended_at set), so the learner can be assigned again.
+enum EnrolmentStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  WITHDRAWN
+
+  @@map("enrolment_status")
+}
+
+enum NotificationType {
+  COURSE_ASSIGNED
+
+  @@map("notification_type")
+}
+
+/// A learner's assignment to the EXACT published course version (Architecture V2.1). The
+/// version is pinned at assignment and never replaced, even when a newer version is
+/// published. At most one active (ended_at IS NULL) enrolment per learner and course.
+model Enrolment {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  learnerId       String          @map("learner_id") @db.Uuid
+  courseId        String          @map("course_id") @db.Uuid
+  courseVersionId String          @map("course_version_id") @db.Uuid
+  assignedById    String          @map("assigned_by_id") @db.Uuid
+  assignedAt      DateTime        @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  status          EnrolmentStatus @default(ASSIGNED)
+  endedAt         DateTime?       @map("ended_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  learner       User           @relation("EnrolmentLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  assignedBy    User           @relation("EnrolmentAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+  course        Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// Composite key: the pinned version always belongs to the enrolment's course.
+  courseVersion CourseVersion  @relation(fields: [courseVersionId, courseId], references: [id, courseId], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([learnerId])
+  @@index([courseId])
+  @@index([courseVersionId])
+  @@map("enrolment")
+}
+
+/// In-app notification for one user ("You have been assigned <course>"). Content is
+/// immutable; only read_at may be set, once.
+model Notification {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  type        NotificationType
+  title       String           @db.VarChar(200)
+  body        String
+  courseId    String?          @map("course_id") @db.Uuid
+  enrolmentId String?          @map("enrolment_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt      DateTime?        @map("read_at") @db.Timestamptz(6)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course    Course?    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  enrolment Enrolment? @relation(fields: [enrolmentId], references: [id], onDelete: Restrict)
+
+  @@index([userId, id])
+  @@map("notification")
 }

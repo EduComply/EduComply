@@ -753,7 +753,11 @@ describe('Learner', () => {
         ),
       ),
     ).toBe('404 NOT_FOUND');
-    expect((await access.myPermissions(learner)).capabilities).toEqual([]);
+    // Only self-service: their own assigned courses and notifications (SCRUM-20).
+    expect((await access.myPermissions(learner)).capabilities).toEqual([
+      'enrolment.list_own',
+      'notification.list_own',
+    ]);
   });
 });
 
