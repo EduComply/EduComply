@@ -2783,3 +2783,92 @@ button {
     flex-wrap: wrap;
   }
 }
+
+/* SCRUM-60: video checkpoints (Figma "Add Checkpoint" 331:661, "Checkpoint Added" 331:1231) */
+.timeline {
+  margin: 0 0 var(--ec-space-4);
+}
+
+.timeline-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ec-surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--ec-border);
+}
+
+.timeline-replay {
+  position: absolute;
+  top: 3px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgb(54 95 168 / 0.25);
+}
+
+.timeline-marker {
+  position: absolute;
+  top: -5px;
+  width: 4px;
+  height: 24px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--ec-primary);
+}
+
+.timeline-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-xs);
+}
+
+.checkpoint-list,
+.lesson-checkpoint-links,
+.lesson-checkpoint-links ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkpoint-item,
+.lesson-checkpoint-links ul li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.lesson-checkpoint-links ul li {
+  justify-content: space-between;
+}
+
+.checkpoint-time {
+  min-width: 56px;
+  color: var(--ec-primary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkpoint-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.checkpoint-text p,
+.lesson-checkpoint-links p {
+  margin: 0;
+}
+
+.checkpoint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}

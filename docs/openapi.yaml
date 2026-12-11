@@ -1543,9 +1543,13 @@ paths:
     get:
       tags: [Videos]
       operationId: listCheckpoints
-      summary: Embedded quiz checkpoints for a video
+      summary: Checkpoint questions of a lesson, by time
+      description: |
+        Staff view: each checkpoint with its question's current revision and answer key.
+        Delegates see lessons of their modules only (404).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: module.view
+      x-implementation: phase-2
       responses:
         '200':
           description: Checkpoints
@@ -1557,12 +1561,23 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/Checkpoint' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Videos]
       operationId: createCheckpoint
-      summary: Add an embedded checkpoint (draft version only)
+      summary: Put a question at a moment of the video (draft version only)
+      description: |
+        The video pauses at `timestampSeconds`; a wrong answer replays from
+        `replayFromSeconds` before another try (learner playback: SCRUM-27 / SCRUM-66).
+        `0 <= replayFromSeconds < timestampSeconds <= durationSeconds` of the lesson (422
+        `INVALID_CHECKPOINT_TIME`, `CHECKPOINT_OUTSIDE_VIDEO`, `VIDEO_DURATION_REQUIRED`); one
+        checkpoint per moment (409 `CHECKPOINT_TIME_TAKEN`); an active question of the
+        lesson's course from an active bank (422 `QUESTION_NOT_AVAILABLE`); draft versions
+        only (409 `VERSION_NOT_EDITABLE`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.created
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1572,10 +1587,15 @@ paths:
       responses:
         '201':
           description: Created
+          headers: { Location: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Checkpoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /videos/{videoId}/checkpoints/{checkpointId}:
     parameters:
       - { $ref: '#/components/parameters/VideoId' }
@@ -1583,31 +1603,42 @@ paths:
     patch:
       tags: [Videos]
       operationId: updateCheckpoint
-      summary: Edit a checkpoint
+      summary: Move a checkpoint or change its question
+      description: Same rules as creating; checked with the values the checkpoint keeps.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.updated
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CheckpointInput' }
+            schema: { $ref: '#/components/schemas/CheckpointPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Checkpoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     delete:
       tags: [Videos]
       operationId: deleteCheckpoint
-      summary: Remove a checkpoint
+      summary: Remove a checkpoint (draft versions only)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.deleted
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
   # ───────────────────────────── Question banks (SCRUM-18) ─────────────────────────────
@@ -3573,25 +3604,42 @@ components:
               items: { type: string }
             checkpointCount: { type: integer }
     CheckpointInput:
+      description: A question at a moment of the video (SCRUM-60).
       type: object
-      required: [atSec, selection]
+      additionalProperties: false
+      required: [timestampSeconds, replayFromSeconds, questionId]
       properties:
-        atSec: { type: number, minimum: 0 }
-        selection: { $ref: '#/components/schemas/SelectionRule' }
-        continuation:
-          type: string
-          enum: [CONTINUE_ALWAYS, RETRY_UNTIL_CORRECT, REWATCH_SEGMENT]
-          default: CONTINUE_ALWAYS
-        rewatchFromSec: { type: number }
-        maxTries: { type: integer, default: 2 }
-        countsTowardScore: { type: boolean, default: false }
+        timestampSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        replayFromSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: Where a wrong answer replays from; less than timestampSeconds
+        questionId: { $ref: '#/components/schemas/Id' }
+    CheckpointPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        timestampSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        replayFromSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        questionId: { $ref: '#/components/schemas/Id' }
     Checkpoint:
       allOf:
         - $ref: '#/components/schemas/CheckpointInput'
+        - $ref: '#/components/schemas/Timestamps'
         - type: object
           properties:
             id: { $ref: '#/components/schemas/Id' }
             videoId: { $ref: '#/components/schemas/Id' }
+            createdById: { $ref: '#/components/schemas/Id' }
+            question:
+              description: The question's current revision (staff view, with the answer key)
+              type: [object, 'null']
+              properties:
+                revision: { type: integer }
+                retired: { type: boolean }
+                content: { type: object }
 
     # ── Question banks (SCRUM-18) ──
     QuestionType:

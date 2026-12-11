@@ -11,6 +11,7 @@ import { OwnedCourseDetailPage, OwnedCoursesPage } from '@/features/shared/Owned
 import { useAuth } from '@/auth/authContext';
 import { useState } from 'react';
 import { LessonQuizLinks } from '@/features/quizzes/LessonQuizLinks';
+import { LessonCheckpointLinks } from '@/features/checkpoints/LessonCheckpointLinks';
 import { DelegationSection } from '../DelegationSection';
 
 /** Figma 319:589 "My Courses". */
@@ -34,6 +35,7 @@ export function TeacherCourseDetailPage() {
       extra={(course, version) => (
         <>
           <LessonQuizLinks coursePath="/teacher/courses" course={course} version={version} />
+          <LessonCheckpointLinks coursePath="/teacher/courses" course={course} version={version} />
           <DelegationSection course={course} version={version} />
         </>
       )}

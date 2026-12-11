@@ -73,6 +73,10 @@ export const teacherNav: NavItem[] = [
 
 export const teacherPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/teacher\/courses\/[^/]+\/lessons\/[^/]+\/quizzes$/, title: 'Video & Quiz Editor' },
+  {
+    pattern: /^\/teacher\/courses\/[^/]+\/lessons\/[^/]+\/checkpoints$/,
+    title: 'Video checkpoints',
+  },
   { pattern: /^\/teacher\/courses\/[^/]+$/, title: 'Course details' },
 ];
 
@@ -88,5 +92,9 @@ export const creatorNav: NavItem[] = [
 export const creatorPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/creator\/assigned\/[^/]+$/, title: 'Assigned course' },
   { pattern: /^\/creator\/courses\/[^/]+\/lessons\/[^/]+\/quizzes$/, title: 'Video & Quiz Editor' },
+  {
+    pattern: /^\/creator\/courses\/[^/]+\/lessons\/[^/]+\/checkpoints$/,
+    title: 'Video checkpoints',
+  },
   { pattern: /^\/creator\/courses\/[^/]+$/, title: 'Course details' },
 ];
