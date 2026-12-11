@@ -9,6 +9,9 @@ import {
   PrismaAccessStore,
 } from './modules/access/infrastructure/prismaAccessStore.js';
 import { CourseService } from './modules/courses/application/courseService.js';
+import { PublishService } from './modules/courses/application/publishService.js';
+import { SegmentService } from './modules/courses/application/segmentService.js';
+import { VideoService } from './modules/courses/application/videoService.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -43,6 +46,12 @@ export interface AppModules {
   access: AccessService;
   /** Phase 2: minimum course ownership, versions and modules. */
   courses: CourseService;
+  /** Sprint 2 (SCRUM-17): video lessons inside modules. */
+  videos: VideoService;
+  /** Sprint 2 (SCRUM-61): sensitive video segments. */
+  segments: SegmentService;
+  /** Sprint 2 (SCRUM-58): publishing course versions. */
+  publishing: PublishService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -95,6 +104,9 @@ export function createDefaultModules(
     courses: new CourseService(accessStore, systemClock, (db, list) =>
       access.permissionViews(db, list),
     ),
+    videos: new VideoService(accessStore, systemClock),
+    segments: new SegmentService(accessStore, systemClock),
+    publishing: new PublishService(accessStore, systemClock),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,

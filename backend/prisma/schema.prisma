@@ -71,6 +71,9 @@ model User {
   createdCourses        Course[]                  @relation("CourseCreatedBy")
   createdVersions       CourseVersion[]           @relation("VersionCreatedBy")
   createdModules        CourseModule[]            @relation("ModuleCreatedBy")
+  createdVideos         Video[]                   @relation("VideoCreatedBy")
+  createdSegments       VideoSegment[]            @relation("SegmentCreatedBy")
+  approvedSegments      VideoSegment[]            @relation("SegmentApprovedBy")
   creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
   grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
   revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
@@ -147,6 +150,16 @@ enum CourseVersionStatus {
   ARCHIVED
 
   @@map("course_version_status")
+}
+
+/// SCRUM-61: review state of a sensitive video segment
+enum SegmentStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+
+  @@map("segment_status")
 }
 
 /// COURSE_CREATOR_PERMISSION.scope_type
@@ -239,6 +252,7 @@ model CourseModule {
   courseVersion     CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
   createdBy         User                      @relation("ModuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   permissionModules CreatorPermissionModule[]
+  videos            Video[]
 
   @@unique([courseVersionId, sequenceOrder])
   @@unique([id, courseVersionId])
@@ -342,4 +356,61 @@ model DeploymentEnvironment {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("deployment_environment")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sprint 2 — SCRUM-17 video lessons (ER v4 VIDEO), placed inside a MODULE of a course
+// version. Editable only while the version is DRAFT (trigger "video_guard", migration
+// 20261211000000). Private delivery, upload and validation arrive in Sprint 3.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// ER v4 VIDEO. sequence_order is unique within the module; the composite FK
+/// (module_id, course_version_id) keeps a video inside its module's version.
+/// storage_key is the video reference (object key or URL); NULL until a video is attached.
+model Video {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  courseVersionId      String   @map("course_version_id") @db.Uuid
+  moduleId             String   @map("module_id") @db.Uuid
+  title                String   @db.VarChar(200)
+  description          String?
+  sequenceOrder        Int      @map("sequence_order") @db.SmallInt
+  durationSeconds      Int?     @map("duration_seconds")
+  storageKey           String?  @map("storage_key") @db.VarChar(500)
+  requiredWatchPercent Int      @default(100) @map("required_watch_percent") @db.SmallInt
+  createdById          String   @map("created_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  module    CourseModule   @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  createdBy User           @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  segments  VideoSegment[]
+
+  @@unique([moduleId, sequenceOrder])
+  @@index([courseVersionId])
+  @@map("video")
+}
+
+/// SCRUM-61: a sensitive part of a video lesson with a warning for learners. Learners only ever
+/// see APPROVED segments. No overlap per video (exclusion constraint in the migration); changes
+/// only while the lesson's version is DRAFT (segment_guard trigger).
+model VideoSegment {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  videoId       String        @map("video_id") @db.Uuid
+  startSeconds  Int           @map("start_seconds")
+  endSeconds    Int           @map("end_seconds")
+  warningText   String        @map("warning_text") @db.VarChar(500)
+  status        SegmentStatus @default(DRAFT)
+  reviewComment String?       @map("review_comment") @db.VarChar(1000)
+  createdById   String        @map("created_by_id") @db.Uuid
+  approvedById  String?       @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime?     @map("approved_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  video      Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  createdBy  User  @relation("SegmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User? @relation("SegmentApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([videoId, startSeconds])
+  @@map("video_segment")
 }

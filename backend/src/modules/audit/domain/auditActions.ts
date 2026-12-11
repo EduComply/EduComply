@@ -10,8 +10,23 @@ export const AuditAction = {
   AuthLogout: 'auth.logout',
   // Phase 2 — ownership, delegation and entitlements (written by modules/access and courses)
   CourseCreated: 'course.created',
+  CourseUpdated: 'course.updated',
+  CourseArchived: 'course.archived',
   CourseVersionCreated: 'course_version.created',
+  CourseVersionPublished: 'course_version.published',
   ModuleCreated: 'module.created',
+  // Sprint 2 — SCRUM-17 video lessons
+  VideoCreated: 'video.created',
+  VideoUpdated: 'video.updated',
+  VideoDeleted: 'video.deleted',
+  VideosReordered: 'video.reordered',
+  // Sprint 2 — SCRUM-61 sensitive video segments
+  SegmentCreated: 'video_segment.created',
+  SegmentUpdated: 'video_segment.updated',
+  SegmentDeleted: 'video_segment.deleted',
+  SegmentSubmitted: 'video_segment.submitted',
+  SegmentApproved: 'video_segment.approved',
+  SegmentRejected: 'video_segment.rejected',
   CreatorPermissionGranted: 'creator_permission.granted',
   CreatorPermissionUpdated: 'creator_permission.updated',
   CreatorPermissionRevoked: 'creator_permission.revoked',

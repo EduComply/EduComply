@@ -45,6 +45,8 @@ const INSUFFICIENT_PRIVILEGE = '42501';
 /** Raised by Phase 2 CHECK constraints and integrity triggers. */
 const CHECK_VIOLATION = '23514';
 const RESTRICT_VIOLATION = '23001';
+/** Raised by exclusion constraints (SCRUM-61: overlapping video segments). */
+const EXCLUSION_VIOLATION = '23P01';
 
 /**
  * Maps database errors to RFC 9457 HTTP errors without exposing SQL, constraint
@@ -59,7 +61,11 @@ export function toHttpError(err: unknown): HttpError | undefined {
     // Integrity rules enforced by CHECK constraints and triggers (Phase 2 schema): the use
     // cases validate first, so reaching one of these means a concurrent change or a bug.
     const sqlState = databaseErrorCode(err);
-    if (sqlState === CHECK_VIOLATION || sqlState === RESTRICT_VIOLATION) {
+    if (
+      sqlState === CHECK_VIOLATION ||
+      sqlState === RESTRICT_VIOLATION ||
+      sqlState === EXCLUSION_VIOLATION
+    ) {
       return new HttpError(409, 'INTEGRITY_RULE', 'Conflict', {
         detail: 'The change conflicts with a data integrity rule. Reload and try again.',
       });

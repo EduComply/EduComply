@@ -74,7 +74,16 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(API_PREFIX, usersRouter({ guards, admin: modules.userAdmin }));
   app.use(API_PREFIX, auditRouter({ guards, audit: modules.auditQuery }));
   app.use(API_PREFIX, accessRouter({ guards, access: modules.access }));
-  app.use(API_PREFIX, coursesRouter({ guards, courses: modules.courses }));
+  app.use(
+    API_PREFIX,
+    coursesRouter({
+      guards,
+      courses: modules.courses,
+      videos: modules.videos,
+      segments: modules.segments,
+      publishing: modules.publishing,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);
