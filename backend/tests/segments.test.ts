@@ -239,7 +239,7 @@ describe('review workflow', () => {
     expect(submitted.status).toBe('SUBMITTED');
     // Only the Teacher reviews.
     expect(await code(segments.review(creator, g.id, { decision: 'APPROVE' }, ctx))).toBe(
-      '403 DELEGATE_NOT_PERMITTED',
+      '403 FORBIDDEN',
     );
     const approved = await segments.review(teacher, g.id, { decision: 'APPROVE' }, ctx);
     expect(approved).toMatchObject({
@@ -342,7 +342,7 @@ describe('review workflow', () => {
     );
     const g = await segments.create(indie, v.id, warn(5, 10), ctx);
     expect(await code(segments.review(indie, g.id, { decision: 'APPROVE' }, ctx))).toBe(
-      '403 ROLE_NOT_ALLOWED',
+      '403 FORBIDDEN',
     );
     const approved = await segments.submit(indie, g.id, ctx);
     expect(approved).toMatchObject({ status: 'APPROVED', approvedById: indie.id });
@@ -377,11 +377,9 @@ describe('who may do what', () => {
       { ...flags, canEditVideos: false, canSubmit: false, scopeType: 'ENTIRE_COURSE' },
       ctx,
     );
-    expect(await code(segments.create(creator, v1.id, warn(1, 2), ctx))).toBe(
-      '403 DELEGATE_NOT_PERMITTED',
-    );
+    expect(await code(segments.create(creator, v1.id, warn(1, 2), ctx))).toBe('403 FORBIDDEN');
     const g = await segments.create(teacher, v1.id, warn(1, 2), ctx);
-    expect(await code(segments.submit(creator, g.id, ctx))).toBe('403 DELEGATE_NOT_PERMITTED');
+    expect(await code(segments.submit(creator, g.id, ctx))).toBe('403 FORBIDDEN');
     expect((await segments.list(creator, v1.id)).map((x) => x.id)).toEqual([g.id]);
   });
 
