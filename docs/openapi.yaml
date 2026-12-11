@@ -19,7 +19,7 @@ info:
     central policy (backend `modules/access/domain/policies.ts`) that also checks ownership,
     delegated scope, an effective access entitlement and account status. Out-of-scope course
     resources answer `404 NOT_FOUND`; in-scope but not permitted answer `403`.
-    `x-implementation` marks what exists today: `phase-1`, `phase-2` or `planned` (absent).
+    `x-implementation` marks what exists today: `phase-1`, `phase-2`, `sprint-2` or `planned` (absent).
 
     **Changelog 1.0.0 → 1.1.0.** Role enum: TEACHER and COURSE_CREATOR added, AUDITOR removed
     (never implemented), REVIEWER legacy. Course authoring moved from ADMIN to course owners
@@ -45,6 +45,7 @@ tags:
   - name: Courses
   - name: Videos
   - name: QuestionBanks
+  - name: ContentReview
   - name: Assessments
   - name: Enrolments
   - name: Playback
@@ -725,6 +726,68 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /courses/{courseId}/versions/{versionId}/assessment-config:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/VersionId' }
+    get:
+      tags: [Courses]
+      operationId: getAssessmentConfig
+      summary: Final-assessment settings of a version (pass mark, attempts, question selection)
+      description: |
+        SCRUM-19. `assessmentConfig` is null until the owner saves settings. `editable` is true
+        while the version is a DRAFT and the caller may change the settings. Delegated Course
+        Creators with view access can read but not edit.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
+      x-implementation: sprint-2
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assessmentConfig, editable]
+                properties:
+                  assessmentConfig:
+                    oneOf:
+                      - { $ref: '#/components/schemas/AssessmentConfig' }
+                      - { type: 'null' }
+                  editable: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Courses]
+      operationId: saveAssessmentConfig
+      summary: Create or replace the final-assessment settings of a DRAFT version
+      description: |
+        SCRUM-19. Course owner with a course-creation entitlement only (delegates get 403).
+        Rules are replaced as a whole. When rules are given, their question counts must add
+        up to `questionCount`, each rule needs a topic or a difficulty, and two rules cannot
+        have the same topic and difficulty (422 `INVALID_ASSESSMENT_CONFIG`). Published
+        versions are immutable (409 `VERSION_NOT_EDITABLE`): edit a new draft version.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.update
+      x-audit: assessment_config.updated
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssessmentConfigInput' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssessmentConfig' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   # ───────────────────────────── Courses ─────────────────────────────
   /courses:
     get:
@@ -800,32 +863,47 @@ paths:
     patch:
       tags: [Courses]
       operationId: updateCourse
-      summary: Update course metadata
+      summary: Update course metadata (title, description)
+      description: |
+        Owner only, with an effective course-creation entitlement (403 `ENTITLEMENT_REQUIRED`
+        without one). Delegated Course Creators cannot edit course metadata. Owner, status and
+        course code are not editable here (unknown fields → 400). An archived course answers
+        409 `COURSE_ARCHIVED`. Only changed fields are written to the audit event.
+        Planned: `If-Match` optimistic concurrency.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.update
+      x-audit: course.updated
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CourseInput' }
+            schema: { $ref: '#/components/schemas/CoursePatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Course' }
-        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/archive:
     post:
       tags: [Courses]
       operationId: archiveCourse
-      summary: Archive a course; enrolments become read-only
+      summary: Archive a course (one way); enrolments become read-only
+      description: |
+        Owner only, with an effective entitlement. Sets `status` ARCHIVED and `archivedAt`;
+        there is no un-archive. A second archive answers 409 `COURSE_ARCHIVED`. The reason is
+        stored in the audit event.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.archive
-      x-audit: COURSE_ARCHIVED
+      x-audit: course.archived
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
@@ -837,13 +915,16 @@ paths:
               type: object
               required: [reason]
               properties:
-                reason: { $ref: '#/components/schemas/Reason' }
+                reason: { type: string, minLength: 3, maxLength: 500 }
       responses:
         '200':
           description: Archived
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Course' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/versions:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
@@ -868,16 +949,28 @@ paths:
     post:
       tags: [Courses]
       operationId: createCourseVersion
-      summary: Create a new draft version copied from the latest version
+      summary: Create a new draft version copied from the latest published version
+      description: |
+        Owner only, with an effective entitlement. Copies the modules and video lessons of the
+        latest PUBLISHED version (same order) into version `max + 1` with status DRAFT; the
+        published version is not changed. 409 `DRAFT_EXISTS` while a draft is open (one draft
+        per course); 409 `NO_PUBLISHED_VERSION` when nothing is published yet. Empty body.
+        Delegations (pending client decision D-7): an ENTIRE_COURSE grant covers the new draft,
+        a SELECTED_MODULES grant stays on the version it was granted for.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: version.create
+      x-audit: course_version.created
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '201':
-          description: Draft created
+          description: Draft created (with its modules and lessons)
+          headers: { Location: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CourseVersion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/versions/{versionId}:
     parameters:
@@ -924,10 +1017,22 @@ paths:
     post:
       tags: [Courses]
       operationId: publishCourseVersion
-      summary: Freeze the version; it becomes immutable
+      summary: Publish a DRAFT version; it becomes immutable
+      description: |
+        Owner whose effective entitlement includes publishing (403 `ENTITLEMENT_REQUIRED`
+        otherwise; delegates 403). Only a DRAFT can be published (409 `VERSION_NOT_EDITABLE`).
+        Readiness: at least one module, no empty module, every lesson has a video reference and
+        a duration, every sensitive segment APPROVED. All blockers are listed in `errors`
+        (422 `PUBLISH_BLOCKED`, each message starting with its reason code: `NO_MODULES`,
+        `EMPTY_MODULE`, `VIDEO_MISSING`, `DURATION_MISSING`, `SEGMENT_NOT_APPROVED`).
+        Planned with SCRUM-57: all delegated content APPROVED.
+        Effects (one transaction): status PUBLISHED, `publishedAt`, `contentHash` (SHA-256 of the
+        version's content); the previously published version becomes ARCHIVED; the course
+        becomes PUBLISHED. Empty body.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.publish
-      x-audit: COURSE_VERSION_PUBLISHED
+      x-audit: course_version.published
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/VersionId' }
@@ -937,32 +1042,140 @@ paths:
           description: Published
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CourseVersion' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CourseVersion'
+                  - type: object
+                    properties:
+                      archivedVersionId:
+                        type: [string, 'null']
+                        format: uuid
+                        description: The previously published version, now ARCHIVED
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
-  /courses/{courseId}/versions/{versionId}/videos:
-    post:
-      tags: [Videos]
-      operationId: addVideo
-      summary: Add a video to a draft version
+  /courses/{courseId}/versions/{versionId}/publish-check:
+    get:
+      tags: [Courses]
+      operationId: checkCourseVersionPublish
+      summary: What would block publishing this version now ("Review & Publish" step)
+      description: Owner only. Same checks as publishing, without changing anything.
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_videos
+      x-authorization: course.view (owner)
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Readiness
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishCheck' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/versions/{versionId}/modules/{moduleId}/videos:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/VersionId' }
+      - { $ref: '#/components/parameters/ModuleId' }
+    get:
+      tags: [Videos]
+      operationId: listModuleVideos
+      summary: Video lessons of a module, in order
+      description: Delegated Course Creators see only modules in their scope (others → 404).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Lessons
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VideoLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Videos]
+      operationId: addVideo
+      summary: Add a video lesson to a module of a DRAFT version (appended at the end)
+      description: |
+        Owner (with entitlement) or a delegate with `canEditVideos` whose scope includes the
+        module. A published or archived version answers 409 `VERSION_NOT_EDITABLE`.
+        `moduleId`, `courseVersionId`, `sequenceOrder` and `createdById` in the body are unknown
+        fields (400).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video.created
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VideoLessonInput' }
+      responses:
+        '201':
+          description: Created
+          headers: { Location: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/versions/{versionId}/modules/{moduleId}/videos/order:
+    put:
+      tags: [Videos]
+      operationId: reorderVideos
+      summary: Set the order of a module's lessons (draft only)
+      description: |
+        `videoIds` must list every lesson of the module exactly once, otherwise 422
+        `INVALID_ORDER`.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video.reordered
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/CourseId' }
+        - { $ref: '#/components/parameters/VersionId' }
+        - { $ref: '#/components/parameters/ModuleId' }
         - { $ref: '#/components/parameters/CsrfHeader' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VideoInput' }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [videoIds]
+              properties:
+                videoIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { $ref: '#/components/schemas/Id' }
       responses:
-        '201':
-          description: Created
+        '200':
+          description: Lessons in the new order
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VideoLesson' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /courses/{courseId}/versions/{versionId}/assessments:
     parameters:
       - { $ref: '#/components/parameters/CourseId' }
@@ -1010,46 +1223,292 @@ paths:
     get:
       tags: [Videos]
       operationId: getVideo
-      summary: Video metadata
+      summary: Video lesson
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: module.view
+      x-implementation: phase-2
       responses:
         '200':
-          description: Video
+          description: Video lesson
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Videos]
       operationId: updateVideo
-      summary: Update title, order or required watch percentage (draft only)
+      summary: Update a lesson's details (draft only)
+      description: |
+        Order is changed with `PUT .../videos/order`. A lesson cannot move to another module or
+        version. Only changed fields are written to the audit event.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_videos
+      x-audit: video.updated
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VideoInput' }
+            schema: { $ref: '#/components/schemas/VideoLessonPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Video' }
+              schema: { $ref: '#/components/schemas/VideoLesson' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
     delete:
       tags: [Videos]
       operationId: deleteVideo
-      summary: Remove a video from a draft version
+      summary: Remove a lesson from a draft version (later lessons move up)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_videos
+      x-audit: video.deleted
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  # ── SCRUM-61 sensitive video segments ──
+  /videos/{videoId}/segments:
+    parameters: [{ $ref: '#/components/parameters/VideoId' }]
+    get:
+      tags: [Videos]
+      operationId: listSegments
+      summary: Sensitive segments of a lesson, by start time (all review states)
+      description: |
+        Authoring view for the owner and delegates whose scope includes the lesson's module.
+        Learners only ever receive APPROVED segments, through playback (Sprint 3, SCRUM-63).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Segments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Segment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Videos]
+      operationId: createSegment
+      summary: Mark a sensitive part of a lesson (DRAFT)
+      description: |
+        `0 <= startSeconds < endSeconds <= durationSeconds` of the lesson (422
+        `INVALID_SEGMENT_RANGE`, `SEGMENT_OUTSIDE_VIDEO`, `VIDEO_DURATION_REQUIRED`). Segments of
+        a lesson never overlap (409 `SEGMENT_OVERLAP`; touching ends are allowed). Only while
+        the version is DRAFT (409 `VERSION_NOT_EDITABLE`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.created
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentInput' }
+      responses:
+        '201':
+          description: Created
+          headers: { Location: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /segments/{segmentId}:
+    parameters: [{ $ref: '#/components/parameters/SegmentId' }]
+    patch:
+      tags: [Videos]
+      operationId: updateSegment
+      summary: Change a segment's times or warning (it becomes DRAFT again)
+      description: |
+        An approval covers the exact times and text, so any real change resets the segment to
+        DRAFT and clears the approval or rejection comment. Same range rules as create.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.updated
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentPatch' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    delete:
+      tags: [Videos]
+      operationId: deleteSegment
+      summary: Remove a segment (draft versions only)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.deleted
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /segments/{segmentId}/submit:
+    post:
+      tags: [Videos]
+      operationId: submitSegment
+      summary: Send a DRAFT or REJECTED segment to the Teacher for approval
+      description: |
+        DRAFT or REJECTED → SUBMITTED (otherwise 409 `INVALID_SEGMENT_STATE`). Delegates need
+        "can submit". An Independent Course Creator owning the course has no reviewer: the
+        segment becomes APPROVED directly (audited as `video_segment.approved`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.submit
+      x-audit: video_segment.submitted
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/SegmentId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      responses:
+        '200':
+          description: Submitted (or approved, for an Independent Course Creator)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /segments/{segmentId}/review:
+    post:
+      tags: [Videos]
+      operationId: reviewSegment
+      summary: The owning Teacher approves or rejects a segment
+      description: |
+        Only the Teacher who owns the course (`content.review`). APPROVE a SUBMITTED segment or
+        the Teacher's own DRAFT; REJECT a SUBMITTED segment with a comment (422
+        `COMMENT_REQUIRED`). Other states → 409 `INVALID_SEGMENT_STATE`.
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      x-audit: [video_segment.approved, video_segment.rejected]
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/SegmentId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentReview' }
+      responses:
+        '200':
+          description: Reviewed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  # ── SCRUM-59 pre-video and post-video quizzes ──
+  /videos/{videoId}/quizzes:
+    parameters: [{ $ref: '#/components/parameters/VideoId' }]
+    get:
+      tags: [Videos]
+      operationId: getLessonQuizzes
+      summary: The lesson's PRE and POST quizzes, in order
+      description: |
+        Staff view (default): each question's current revision with its answer key.
+        `view=learner`: the learner preview (`LearnerQuestion`, built by an allowlist), with no
+        answer key, feedback or explanation. Delegates see lessons of their modules only (404).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      parameters:
+        - name: view
+          in: query
+          schema: { type: string, enum: [staff, learner], default: staff }
+      responses:
+        '200':
+          description: Quizzes
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/LessonQuizzes'
+                  - $ref: '#/components/schemas/LessonQuizPreview'
+        '404': { $ref: '#/components/responses/NotFound' }
+  /videos/{videoId}/quizzes/{kind}:
+    put:
+      tags: [Videos]
+      operationId: replaceLessonQuiz
+      summary: Set the lesson's PRE or POST quiz (choose, order, clear)
+      description: |
+        Replaces the whole quiz with `questionIds`, in that order; an empty list clears it. PRE
+        is shown before the video (any score continues); POST after (or during) it and is
+        compared with PRE. Draft versions only (409 `VERSION_NOT_EDITABLE`). At most 20
+        questions, each once (422 `TOO_MANY_QUESTIONS`, `DUPLICATE_QUESTION`). Only active
+        questions of the lesson's course from an active bank (422 `QUESTION_NOT_AVAILABLE`).
+        Owner with an entitlement, or a delegate with "edit quizzes" whose scope includes the
+        lesson's module.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
+      x-audit: lesson_quiz.updated
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [pre, post] }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [questionIds]
+              properties:
+                questionIds:
+                  type: array
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Both quizzes after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonQuizzes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /videos/{videoId}/upload-url:
     post:
       tags: [Videos]
@@ -1146,9 +1605,13 @@ paths:
     get:
       tags: [Videos]
       operationId: listCheckpoints
-      summary: Embedded quiz checkpoints for a video
+      summary: Checkpoint questions of a lesson, by time
+      description: |
+        Staff view: each checkpoint with its question's current revision and answer key.
+        Delegates see lessons of their modules only (404).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: module.view
+      x-implementation: phase-2
       responses:
         '200':
           description: Checkpoints
@@ -1160,12 +1623,23 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/Checkpoint' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Videos]
       operationId: createCheckpoint
-      summary: Add an embedded checkpoint (draft version only)
+      summary: Put a question at a moment of the video (draft version only)
+      description: |
+        The video pauses at `timestampSeconds`; a wrong answer replays from
+        `replayFromSeconds` before another try (learner playback: SCRUM-27 / SCRUM-66).
+        `0 <= replayFromSeconds < timestampSeconds <= durationSeconds` of the lesson (422
+        `INVALID_CHECKPOINT_TIME`, `CHECKPOINT_OUTSIDE_VIDEO`, `VIDEO_DURATION_REQUIRED`); one
+        checkpoint per moment (409 `CHECKPOINT_TIME_TAKEN`); an active question of the
+        lesson's course from an active bank (422 `QUESTION_NOT_AVAILABLE`); draft versions
+        only (409 `VERSION_NOT_EDITABLE`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.created
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1175,10 +1649,15 @@ paths:
       responses:
         '201':
           description: Created
+          headers: { Location: { schema: { type: string } } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Checkpoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /videos/{videoId}/checkpoints/{checkpointId}:
     parameters:
       - { $ref: '#/components/parameters/VideoId' }
@@ -1186,43 +1665,61 @@ paths:
     patch:
       tags: [Videos]
       operationId: updateCheckpoint
-      summary: Edit a checkpoint
+      summary: Move a checkpoint or change its question
+      description: Same rules as creating; checked with the values the checkpoint keeps.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.updated
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CheckpointInput' }
+            schema: { $ref: '#/components/schemas/CheckpointPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Checkpoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     delete:
       tags: [Videos]
       operationId: deleteCheckpoint
-      summary: Remove a checkpoint
+      summary: Remove a checkpoint (draft versions only)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: checkpoint.deleted
+      x-implementation: phase-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  # ───────────────────────────── Question banks ─────────────────────────────
-  /question-banks:
+  # ───────────────────────────── Question banks (SCRUM-18) ─────────────────────────────
+  # Course-scoped: a bank belongs to one course. Reads use the policy `question_bank.view`,
+  # changes `content.edit_quizzes` at course level: the course owner with a course-creation
+  # entitlement, or a delegated Course Creator whose ENTIRE_COURSE grant includes "edit
+  # quizzes" (SELECTED_MODULES grants get 403). Admins, Learners and unrelated users get 404.
+  # Every change is audited in the same transaction; refused changes write `authz.denied`.
+  /courses/{courseId}/question-banks:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
     get:
       tags: [QuestionBanks]
       operationId: listQuestionBanks
-      summary: List question banks
+      summary: Question banks of a course (newest first)
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       parameters:
-        - { name: q, in: query, schema: { type: string } }
+        - { name: includeArchived, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
@@ -1238,12 +1735,20 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/QuestionBank' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [QuestionBanks]
       operationId: createQuestionBank
-      summary: Create a question bank
+      summary: Create a question bank in the course
+      description: |
+        The course comes from the path and the author from the session; `courseId`,
+        `ownerId`, `createdById` or `status` in the body are unknown fields (400). Active bank
+        names are unique per course, case-insensitive (409 `BANK_NAME_TAKEN`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question_bank.created
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1253,65 +1758,107 @@ paths:
       responses:
         '201':
           description: Created
+          headers:
+            Location: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/QuestionBank' }
-  /question-banks/{bankId}:
-    parameters: [{ $ref: '#/components/parameters/BankId' }]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/question-banks/{bankId}:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
     get:
       tags: [QuestionBanks]
       operationId: getQuestionBank
-      summary: Bank metadata with question counts by topic and difficulty
+      summary: Bank with active-question counts by topic and difficulty
+      description: |
+        `stats` counts active questions by their current revision (for SCRUM-19 selection
+        rules). `editable` is true while the bank is active and the caller may change it.
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       responses:
         '200':
           description: Bank
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/QuestionBank' }
+              schema: { $ref: '#/components/schemas/QuestionBankDetail' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [QuestionBanks]
       operationId: updateQuestionBank
-      summary: Update bank metadata
+      summary: Rename or describe an active bank
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
-      parameters:
-        - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
+      x-audit: question_bank.updated
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/QuestionBankInput' }
+            schema: { $ref: '#/components/schemas/QuestionBankPatch' }
       responses:
         '200':
           description: Updated
           content:
             application/json:
               schema: { $ref: '#/components/schemas/QuestionBank' }
-    delete:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`BANK_ARCHIVED` (read-only) or `BANK_NAME_TAKEN`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /courses/{courseId}/question-banks/{bankId}/archive:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
+    post:
       tags: [QuestionBanks]
-      operationId: deleteQuestionBank
-      summary: Delete an unused bank (409 if referenced by a published version)
+      operationId: archiveQuestionBank
+      summary: Archive a bank (one-way; replaces delete)
+      description: |
+        Banks are never deleted: published course versions may refer to their question
+        revisions. An archived bank is read-only (409 `BANK_ARCHIVED` on any change) and its
+        name can be reused by a new bank.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question_bank.archived
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
-        '204': { description: Deleted }
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionBank' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /question-banks/{bankId}/questions:
-    parameters: [{ $ref: '#/components/parameters/BankId' }]
+  /courses/{courseId}/question-banks/{bankId}/questions:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
     get:
       tags: [QuestionBanks]
       operationId: listQuestions
-      summary: List questions in a bank (admin view includes answer keys)
+      summary: Questions of a bank with answer keys (staff only; newest first)
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       parameters:
-        - { name: topic, in: query, schema: { type: string } }
+        - { name: topic, in: query, description: Case-insensitive exact topic, schema: { type: string, maxLength: 100 } }
         - { name: difficulty, in: query, schema: { $ref: '#/components/schemas/Difficulty' } }
         - { name: type, in: query, schema: { $ref: '#/components/schemas/QuestionType' } }
+        - { name: includeRetired, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
@@ -1327,12 +1874,20 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/AdminQuestion' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [QuestionBanks]
       operationId: createQuestion
-      summary: Add a question
+      summary: Add a question (revision 1)
+      description: |
+        The server generates option ids (and the two TRUE_FALSE options). SINGLE_CHOICE needs
+        exactly one correct option, MULTIPLE_CHOICE at least one, and option texts must be
+        distinct (422 `INVALID_QUESTION`; the database checks the same rules).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question.created
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
@@ -1342,53 +1897,80 @@ paths:
       responses:
         '201':
           description: Created
+          headers:
+            Location: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
         '400': { $ref: '#/components/responses/BadRequest' }
-  /questions/{questionId}:
-    parameters: [{ $ref: '#/components/parameters/QuestionId' }]
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /courses/{courseId}/question-banks/{bankId}/questions/{questionId}:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/BankId' }
+      - { $ref: '#/components/parameters/QuestionId' }
     get:
       tags: [QuestionBanks]
       operationId: getQuestion
-      summary: Question with options, answer key and feedback
+      summary: Question (current revision) with options, answer key and feedback
       x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: content.edit_quizzes
+      x-authorization: question_bank.view
+      x-implementation: sprint-2
       responses:
         '200':
           description: Question
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
-    patch:
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
       tags: [QuestionBanks]
-      operationId: updateQuestion
-      summary: Edit a question (creates a new question revision; published versions keep the old one)
+      operationId: reviseQuestion
+      summary: Save new content as the next revision
+      description: |
+        Earlier revisions never change, so a published course version keeps the exact content
+        it used. `baseRevision` is the revision the editor started from; if the question was
+        changed meanwhile the save is refused (409 `STALE_REVISION`). Retired questions and
+        archived banks are read-only (409 `QUESTION_RETIRED`, `BANK_ARCHIVED`).
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
-      parameters:
-        - { $ref: '#/components/parameters/CsrfHeader' }
-        - { $ref: '#/components/parameters/IfMatch' }
+      x-audit: question.revised
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/QuestionInput' }
+            schema: { $ref: '#/components/schemas/QuestionRevisionInput' }
       responses:
         '200':
-          description: Updated
+          description: Revised
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminQuestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     delete:
       tags: [QuestionBanks]
-      operationId: deleteQuestion
-      summary: Retire a question (soft delete)
+      operationId: retireQuestion
+      summary: Retire a question (one-way soft delete; revisions are kept)
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: content.edit_quizzes
+      x-audit: question.retired
+      x-implementation: sprint-2
       parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
       responses:
         '204': { description: Retired }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   # ───────────────────────────── Assessments ─────────────────────────────
   /assessments/{assessmentId}:
@@ -1427,6 +2009,333 @@ paths:
               schema: { $ref: '#/components/schemas/Assessment' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  # ─────────────────── Content submission and review (SCRUM-57) ───────────────────
+  # Review of video lessons (SCRUM-17 `video`). DRAFT → SUBMITTED → APPROVED | CHANGES_REQUESTED;
+  # any content edit returns the video to DRAFT with a new revision, and is refused while the
+  # video waits for review (409). Approvals belong to the exact revision reviewed. Owners skip
+  # review (their submit approves at once). Every step is audited in the same transaction.
+  /videos/{videoId}/submit:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [ContentReview]
+      operationId: submitVideo
+      summary: Submit the current revision of a video lesson for review
+      description: |
+        Delegated Course Creator with "can submit" inside the video's module (outside → 404,
+        without the flag → 403), or the owner with an entitlement (approved at once:
+        `APPROVED_WITHOUT_REVIEW`). Only DRAFT can be submitted (409 `NOT_SUBMITTABLE`);
+        `revision` must be current (409 `STALE_REVISION`); published versions 409
+        `VERSION_NOT_EDITABLE`.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.submit
+      x-audit: content.submitted | content.approved_without_review
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Review status after the submit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoReviewStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /videos/{videoId}/review:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [ContentReview]
+      operationId: reviewVideo
+      summary: Approve or request changes on a submitted video (owning Teacher only)
+      description: |
+        `revision` must be the submitted, still-current revision (409 `STALE_REVISION`), so an
+        approval always matches exactly the content reviewed. REQUEST_CHANGES needs a comment
+        (422 `COMMENT_REQUIRED`). Only SUBMITTED videos (409 `NOT_SUBMITTED`). Delegates and
+        Independent Creators 403; Admins, Learners and other users 404.
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      x-audit: content.approved | content.changes_requested
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewDecisionInput' }
+      responses:
+        '200':
+          description: Review status after the decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoReviewStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /videos/{videoId}/reviews:
+    parameters:
+      - { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    get:
+      tags: [ContentReview]
+      operationId: getVideoReviews
+      summary: Review status and full history (comments included) of one video
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: sprint-2
+      responses:
+        '200':
+          description: Status and history (oldest first)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  review: { $ref: '#/components/schemas/VideoReviewStatus' }
+                  history:
+                    type: array
+                    items: { $ref: '#/components/schemas/ReviewDecision' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/reviews:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [ContentReview]
+      operationId: listCourseReviewQueue
+      summary: The Teacher's review queue for a course (SUBMITTED unless `state` is given)
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      x-implementation: sprint-2
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [DRAFT, SUBMITTED, APPROVED, CHANGES_REQUESTED, ALL], default: SUBMITTED } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Videos with their review status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/VideoReviewStatus' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/submissions:
+    get:
+      tags: [ContentReview]
+      operationId: listMySubmissions
+      summary: The signed-in Course Creator's submissions and the Teacher's feedback
+      description: Own submissions only, on courses the creator still has an active grant for.
+      x-roles: [COURSE_CREATOR]
+      x-authorization: submission.list_own
+      x-implementation: sprint-2
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [DRAFT, SUBMITTED, APPROVED, CHANGES_REQUESTED, ALL], default: ALL } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Own submissions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/VideoReviewStatus' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ───────────────────── Learner assignment and notifications (SCRUM-20) ─────────────────────
+  # The course owner assigns learners to the course's EXACT published version (chosen by the
+  # server and never replaced when a newer version is published). Assigned courses appear in
+  # the learner's My Courses at once (no acceptance step) with the notification
+  # "You have been assigned <course>". Enrolment, notification and audit commit together.
+  /learners:
+    get:
+      tags: [Enrolments]
+      operationId: searchLearners
+      summary: Active learner accounts a course owner can assign
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.directory
+      x-implementation: sprint-2
+      parameters:
+        - { name: q, in: query, description: Name or email contains (case-insensitive), schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Learners (id, display name, email only)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserSummary' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /courses/{courseId}/assignments:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [Enrolments]
+      operationId: listCourseAssignments
+      summary: Learners assigned to the course (owner only; newest first)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.progress.view
+      x-implementation: sprint-2
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/CourseAssignment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Enrolments]
+      operationId: assignLearners
+      summary: Assign the published course to one or many learners
+      description: |
+        Owner with a course-creation entitlement; the course must be PUBLISHED (403 otherwise).
+        Delegated Course Creators get 403; Admins, Learners and unrelated users 404.
+
+        **All or nothing:** if any id is not an active LEARNER account the whole request is
+        refused (422 `INVALID_LEARNERS`, the ids are listed) and nothing — no enrolment, no
+        notification — is written. **Safe retry:** learners who already have an active
+        enrolment are skipped and listed in `alreadyAssigned` (no second notification); the
+        response is 201 when at least one learner was assigned, 200 when none was.
+        The version, assigner and status are set by the server (unknown fields → 400).
+        A course marked PUBLISHED without a published version answers 409
+        `NO_PUBLISHED_VERSION`.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: learner.assign
+      x-audit: enrolment.created
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignmentInput' }
+      responses:
+        '200':
+          description: Nothing new (every learner was already assigned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentResult' }
+        '201':
+          description: At least one learner assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /me/courses:
+    get:
+      tags: [Enrolments]
+      operationId: listMyCourses
+      summary: The signed-in learner's assigned courses ("My Courses"; newest first)
+      description: Only the caller's own enrolments (withdrawn ones are hidden).
+      x-roles: [LEARNER]
+      x-authorization: enrolment.list_own
+      x-implementation: sprint-2
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Assigned courses
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MyCourse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /me/notifications:
+    get:
+      tags: [Enrolments]
+      operationId: listMyNotifications
+      summary: The signed-in user's notifications (newest first) with the unread count
+      x-roles: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER]
+      x-authorization: notification.list_own
+      x-implementation: sprint-2
+      parameters:
+        - { name: unreadOnly, in: query, schema: { type: string, enum: ['true', 'false'], default: 'false' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageEnvelope'
+                  - type: object
+                    required: [unreadCount]
+                    properties:
+                      unreadCount: { type: integer }
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Notification' }
+  /me/notifications/{notificationId}/read:
+    parameters:
+      - { name: notificationId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [Enrolments]
+      operationId: markNotificationRead
+      summary: Mark one of the caller's notifications read (idempotent)
+      description: Another user's notification id answers 404. Only the first read is audited.
+      x-roles: [ADMIN, TEACHER, COURSE_CREATOR, LEARNER]
+      x-authorization: notification.list_own
+      x-audit: notification.read
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '200':
+          description: Read
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ───────────────────────────── Enrolments ─────────────────────────────
   /enrolments:
     get:
@@ -1457,43 +2366,6 @@ paths:
                       data:
                         type: array
                         items: { $ref: '#/components/schemas/Enrolment' }
-    post:
-      tags: [Enrolments]
-      operationId: createEnrolments
-      summary: Assign users or groups to a course
-      x-roles: [TEACHER, COURSE_CREATOR]
-      x-authorization: learner.assign
-      x-audit: ENROLMENTS_CREATED
-      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [courseId]
-              properties:
-                courseId: { $ref: '#/components/schemas/Id' }
-                userIds:
-                  type: array
-                  items: { $ref: '#/components/schemas/Id' }
-                groups:
-                  type: array
-                  items: { type: string }
-                dueAt: { type: string, format: date-time }
-      responses:
-        '201':
-          description: Result
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  created: { type: integer }
-                  skippedAlreadyEnrolled: { type: integer }
-                  enrolmentIds:
-                    type: array
-                    items: { $ref: '#/components/schemas/Id' }
   /enrolments/bulk:
     post:
       tags: [Enrolments]
@@ -2358,6 +3230,8 @@ components:
     UserId: { name: userId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CourseId: { name: courseId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VersionId: { name: versionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ModuleId: { name: moduleId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    SegmentId: { name: segmentId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VideoId: { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CheckpointId: { name: checkpointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     BankId: { name: bankId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -2660,6 +3534,123 @@ components:
             id: { $ref: '#/components/schemas/Id' }
             courseVersionId: { $ref: '#/components/schemas/Id' }
             sequenceOrder: { type: integer, minimum: 1 }
+            videos:
+              type: array
+              description: Video lessons in order (in version responses)
+              items: { $ref: '#/components/schemas/VideoLesson' }
+    CoursePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 5000 }
+    VideoLessonInput:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        durationSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+          description: Entered by hand until uploads (Sprint 3) set it from the file
+        storageKey:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Object-storage key or https URL of the video
+        requiredWatchPercent: { type: integer, minimum: 1, maximum: 100, default: 100 }
+    VideoLessonPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 5000 }
+        durationSeconds: { type: [integer, 'null'], minimum: 1, maximum: 86400 }
+        storageKey: { type: [string, 'null'], minLength: 1, maxLength: 500 }
+        requiredWatchPercent: { type: integer, minimum: 1, maximum: 100 }
+    VideoLesson:
+      allOf:
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          required: [id, courseVersionId, moduleId, title, sequenceOrder, requiredWatchPercent]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseVersionId: { $ref: '#/components/schemas/Id' }
+            moduleId: { $ref: '#/components/schemas/Id' }
+            title: { type: string }
+            description: { type: [string, 'null'] }
+            sequenceOrder: { type: integer, minimum: 1 }
+            durationSeconds: { type: [integer, 'null'] }
+            storageKey: { type: [string, 'null'] }
+            requiredWatchPercent: { type: integer }
+            createdById: { $ref: '#/components/schemas/Id' }
+    PublishCheck:
+      type: object
+      required: [ready, blockers]
+      properties:
+        ready: { type: boolean }
+        blockers:
+          type: array
+          items:
+            type: object
+            required: [path, code, message]
+            properties:
+              path: { type: string, example: 'video:0193a5b2-…' }
+              code:
+                type: string
+                enum: [NO_MODULES, EMPTY_MODULE, VIDEO_MISSING, DURATION_MISSING, SEGMENT_NOT_APPROVED]
+              message: { type: string }
+    SegmentStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, REJECTED]
+    SegmentInput:
+      type: object
+      required: [startSeconds, endSeconds, warningText]
+      additionalProperties: false
+      properties:
+        startSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        endSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        warningText: { type: string, minLength: 1, maxLength: 500 }
+    SegmentPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        startSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        endSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        warningText: { type: string, minLength: 1, maxLength: 500 }
+    SegmentReview:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+        comment:
+          type: string
+          minLength: 3
+          maxLength: 1000
+          description: Required when rejecting
+    Segment:
+      allOf:
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          required: [id, videoId, startSeconds, endSeconds, warningText, status]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            videoId: { $ref: '#/components/schemas/Id' }
+            startSeconds: { type: integer }
+            endSeconds: { type: integer }
+            warningText: { type: string }
+            status: { $ref: '#/components/schemas/SegmentStatus' }
+            reviewComment: { type: [string, 'null'] }
+            createdById: { $ref: '#/components/schemas/Id' }
+            approvedById: { type: [string, 'null'], format: uuid }
+            approvedAt: { type: [string, 'null'], format: date-time }
     ScopeType:
       type: string
       enum: [ENTIRE_COURSE, SELECTED_MODULES]
@@ -2809,99 +3800,240 @@ components:
               items: { type: string }
             checkpointCount: { type: integer }
     CheckpointInput:
+      description: A question at a moment of the video (SCRUM-60).
       type: object
-      required: [atSec, selection]
+      additionalProperties: false
+      required: [timestampSeconds, replayFromSeconds, questionId]
       properties:
-        atSec: { type: number, minimum: 0 }
-        selection: { $ref: '#/components/schemas/SelectionRule' }
-        continuation:
-          type: string
-          enum: [CONTINUE_ALWAYS, RETRY_UNTIL_CORRECT, REWATCH_SEGMENT]
-          default: CONTINUE_ALWAYS
-        rewatchFromSec: { type: number }
-        maxTries: { type: integer, default: 2 }
-        countsTowardScore: { type: boolean, default: false }
+        timestampSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        replayFromSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: Where a wrong answer replays from; less than timestampSeconds
+        questionId: { $ref: '#/components/schemas/Id' }
+    CheckpointPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        timestampSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        replayFromSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        questionId: { $ref: '#/components/schemas/Id' }
     Checkpoint:
       allOf:
         - $ref: '#/components/schemas/CheckpointInput'
-        - type: object
-          properties:
-            id: { $ref: '#/components/schemas/Id' }
-            videoId: { $ref: '#/components/schemas/Id' }
-
-    # ── Question banks ──
-    QuestionType:
-      type: string
-      enum: [SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE]
-    Difficulty:
-      type: string
-      enum: [EASY, MEDIUM, HARD]
-    QuestionBankInput:
-      type: object
-      required: [name]
-      properties:
-        name: { type: string }
-        description: { type: string }
-        topics:
-          type: array
-          items: { type: string }
-    QuestionBank:
-      allOf:
-        - $ref: '#/components/schemas/QuestionBankInput'
         - $ref: '#/components/schemas/Timestamps'
         - type: object
           properties:
             id: { $ref: '#/components/schemas/Id' }
-            questionCount: { type: integer }
-            countsByTopic:
+            videoId: { $ref: '#/components/schemas/Id' }
+            createdById: { $ref: '#/components/schemas/Id' }
+            question:
+              description: The question's current revision (staff view, with the answer key)
+              type: [object, 'null']
+              properties:
+                revision: { type: integer }
+                retired: { type: boolean }
+                content: { type: object }
+
+    # ── Question banks (SCRUM-18) ──
+    QuestionType:
+      type: string
+      enum: [SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE]
+    Difficulty:
+      description: Shared with SCRUM-19 selection rules (database enum `question_difficulty`).
+      type: string
+      enum: [EASY, MEDIUM, HARD]
+    QuestionBankInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+    QuestionBankPatch:
+      description: At least one field.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+    QuestionBank:
+      type: object
+      required: [id, courseId, name, description, status, questionCount, createdBy, archivedAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        status: { type: string, enum: [ACTIVE, ARCHIVED] }
+        questionCount: { type: integer, description: Active (not retired) questions }
+        createdBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    QuestionBankDetail:
+      allOf:
+        - $ref: '#/components/schemas/QuestionBank'
+        - type: object
+          required: [stats, editable]
+          properties:
+            editable: { type: boolean }
+            stats:
               type: object
-              additionalProperties: { type: integer }
+              properties:
+                byTopic:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      topic: { type: [string, 'null'] }
+                      count: { type: integer }
+                byDifficulty:
+                  type: object
+                  properties:
+                    EASY: { type: integer }
+                    MEDIUM: { type: integer }
+                    HARD: { type: integer }
     OptionInput:
       type: object
+      additionalProperties: false
       required: [text, isCorrect]
       properties:
-        text: { type: string }
+        text: { type: string, minLength: 1, maxLength: 500 }
         isCorrect: { type: boolean }
-        feedback: { type: string }
+        feedback: { type: [string, 'null'], maxLength: 1000 }
     QuestionInput:
-      type: object
-      required: [type, prompt, options]
-      properties:
-        type: { $ref: '#/components/schemas/QuestionType' }
-        prompt: { type: string }
-        topic: { type: string }
-        difficulty: { $ref: '#/components/schemas/Difficulty' }
-        options:
-          type: array
-          minItems: 2
-          maxItems: 8
-          items: { $ref: '#/components/schemas/OptionInput' }
-        explanation: { type: string }
-        points: { type: number, default: 1 }
-    AdminQuestion:
-      description: Admin-only shape — includes answer key
+      description: |
+        By `type`. Choice questions send 2–8 `options`; TRUE_FALSE sends `correctAnswer` and the
+        server creates the options "True" and "False". No ids, author or status are accepted.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, prompt, difficulty, options]
+          properties:
+            type: { type: string, enum: [SINGLE_CHOICE, MULTIPLE_CHOICE] }
+            prompt: { type: string, minLength: 1, maxLength: 2000 }
+            topic: { type: [string, 'null'], maxLength: 100 }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'], maxLength: 2000 }
+            options:
+              type: array
+              minItems: 2
+              maxItems: 8
+              items: { $ref: '#/components/schemas/OptionInput' }
+        - type: object
+          additionalProperties: false
+          required: [type, prompt, difficulty, correctAnswer]
+          properties:
+            type: { type: string, enum: [TRUE_FALSE] }
+            prompt: { type: string, minLength: 1, maxLength: 2000 }
+            topic: { type: [string, 'null'], maxLength: 100 }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'], maxLength: 2000 }
+            correctAnswer: { type: boolean }
+    QuestionRevisionInput:
+      description: '`QuestionInput` plus `baseRevision` (integer ≥ 1), the revision the editor started from.'
       allOf:
         - $ref: '#/components/schemas/QuestionInput'
         - type: object
+          required: [baseRevision]
           properties:
-            id: { $ref: '#/components/schemas/Id' }
-            bankId: { $ref: '#/components/schemas/Id' }
-            revision: { type: integer }
-            retired: { type: boolean }
+            baseRevision: { type: integer, minimum: 1 }
+    AdminQuestion:
+      description: Staff-only shape — includes the answer key. Never returned to learners.
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        bankId: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        revision: { type: integer, description: Current revision number }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+        type: { $ref: '#/components/schemas/QuestionType' }
+        prompt: { type: string }
+        topic: { type: [string, 'null'] }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        explanation: { type: [string, 'null'] }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              text: { type: string }
+              isCorrect: { type: boolean }
+              feedback: { type: [string, 'null'] }
+        createdBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        revisedBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        retiredAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    LessonQuizItem:
+      description: One question of a lesson quiz (staff view, with the answer key).
+      type: object
+      properties:
+        questionId: { $ref: '#/components/schemas/Id' }
+        order: { type: integer, minimum: 1, maximum: 20 }
+        revision: { type: integer, description: The question's current revision }
+        retired: { type: boolean, description: Retired after it was chosen }
+        content:
+          type: object
+          properties:
+            type: { $ref: '#/components/schemas/QuestionType' }
+            prompt: { type: string }
+            topic: { type: [string, 'null'] }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'] }
             options:
               type: array
               items:
-                allOf:
-                  - $ref: '#/components/schemas/OptionInput'
-                  - type: object
-                    properties:
-                      id: { $ref: '#/components/schemas/Id' }
+                type: object
+                properties:
+                  id: { type: string }
+                  text: { type: string }
+                  isCorrect: { type: boolean }
+                  feedback: { type: [string, 'null'] }
+    LessonQuizzes:
+      type: object
+      properties:
+        videoId: { $ref: '#/components/schemas/Id' }
+        pre:
+          type: array
+          items: { $ref: '#/components/schemas/LessonQuizItem' }
+        post:
+          type: array
+          items: { $ref: '#/components/schemas/LessonQuizItem' }
+    LessonQuizPreview:
+      description: What a learner would see (no answer key).
+      type: object
+      properties:
+        videoId: { $ref: '#/components/schemas/Id' }
+        pre:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerQuestion' }
+        post:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerQuestion' }
     LearnerQuestion:
-      description: Learner shape — never contains isCorrect, feedback or explanation
+      description: |
+        Learner shape — never contains isCorrect, feedback, explanation, topic or difficulty.
+        Built by an allowlist mapper (backend `toLearnerQuestion`); no learner endpoint yet.
       type: object
       additionalProperties: false
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        revision: { type: integer }
         type: { $ref: '#/components/schemas/QuestionType' }
         prompt: { type: string }
         options:
@@ -2910,9 +4042,9 @@ components:
             type: object
             additionalProperties: false
             properties:
-              id: { $ref: '#/components/schemas/Id' }
+              id: { type: string }
               text: { type: string }
-        triesRemaining: { type: integer }
+        triesRemaining: { type: integer, description: Added by later quiz delivery (planned) }
     SelectionRule:
       type: object
       required: [bankId]
@@ -2928,6 +4060,51 @@ components:
         fixedQuestionIds:
           type: array
           items: { $ref: '#/components/schemas/Id' }
+
+    # ── Final-assessment settings (Sprint 2, SCRUM-19) ──
+    AssessmentRuleInput:
+      type: object
+      required: [questionCount]
+      additionalProperties: false
+      description: Draw `questionCount` questions about `topic` and/or of `difficulty` (at least one of the two).
+      properties:
+        topic: { type: [string, 'null'], maxLength: 100, description: Blank means any topic }
+        difficulty:
+          oneOf:
+            - { $ref: '#/components/schemas/Difficulty' }
+            - { type: 'null' }
+        questionCount: { type: integer, minimum: 1, maximum: 500 }
+    AssessmentConfigInput:
+      type: object
+      required: [passMarkPercent, maxAttempts, questionCount, selectionMode]
+      additionalProperties: false
+      properties:
+        passMarkPercent: { type: integer, minimum: 0, maximum: 100, example: 80 }
+        maxAttempts: { type: integer, minimum: 1, maximum: 100, example: 3 }
+        questionCount: { type: integer, minimum: 1, maximum: 500, example: 10 }
+        selectionMode:
+          type: string
+          enum: [RANDOM, FIXED]
+          description: RANDOM draws new questions for every attempt; FIXED gives every learner the same set.
+        questionBankId:
+          type: [string, 'null']
+          format: uuid
+          description: The bank to draw from. Becomes a foreign key when the question bank (SCRUM-18) lands.
+        rules:
+          type: array
+          maxItems: 50
+          default: []
+          description: Empty means draw from the whole bank.
+          items: { $ref: '#/components/schemas/AssessmentRuleInput' }
+    AssessmentConfig:
+      allOf:
+        - $ref: '#/components/schemas/AssessmentConfigInput'
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseVersionId: { $ref: '#/components/schemas/Id' }
+            updatedById: { $ref: '#/components/schemas/Id' }
 
     # ── Assessments ──
     FeedbackMode:
@@ -2958,6 +4135,134 @@ components:
             versionId: { $ref: '#/components/schemas/Id' }
 
     # ── Enrolments ──
+    # ── Learner assignment and notifications (SCRUM-20) ──
+    AssignmentInput:
+      type: object
+      additionalProperties: false
+      required: [learnerIds]
+      properties:
+        learnerIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    AssignmentResult:
+      type: object
+      required: [courseId, courseVersion, assigned, alreadyAssigned]
+      properties:
+        courseId: { $ref: '#/components/schemas/Id' }
+        courseVersion:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: integer }
+        assigned:
+          type: array
+          items:
+            type: object
+            properties:
+              enrolmentId: { $ref: '#/components/schemas/Id' }
+              learner: { $ref: '#/components/schemas/UserSummary' }
+              assignedAt: { type: string, format: date-time }
+              notificationId: { $ref: '#/components/schemas/Id' }
+        alreadyAssigned:
+          type: array
+          items:
+            type: object
+            properties:
+              enrolmentId: { type: [string, 'null'], format: uuid }
+              learner: { $ref: '#/components/schemas/UserSummary' }
+    AssignmentStatus:
+      description: Stored enrolment state (a subset of `EnrolmentStatus`; later sprints add progress).
+      type: string
+      enum: [ASSIGNED, IN_PROGRESS, COMPLETED, WITHDRAWN]
+    CourseAssignment:
+      type: object
+      properties:
+        enrolmentId: { $ref: '#/components/schemas/Id' }
+        learner: { $ref: '#/components/schemas/UserSummary' }
+        status: { $ref: '#/components/schemas/AssignmentStatus' }
+        assignedAt: { type: string, format: date-time }
+        assignedBy: { $ref: '#/components/schemas/UserSummary' }
+        courseVersion:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: [integer, 'null'] }
+        endedAt: { type: [string, 'null'], format: date-time }
+    MyCourse:
+      type: object
+      properties:
+        enrolmentId: { $ref: '#/components/schemas/Id' }
+        status: { $ref: '#/components/schemas/AssignmentStatus' }
+        assignedAt: { type: string, format: date-time }
+        assignedBy: { $ref: '#/components/schemas/UserSummary' }
+        course:
+          description: Title and description of the exact version assigned.
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseCode: { type: string }
+            title: { type: string }
+            description: { type: [string, 'null'] }
+        version:
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            versionNumber: { type: integer }
+            publishedAt: { type: [string, 'null'], format: date-time }
+    Notification:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { type: string, enum: [COURSE_ASSIGNED] }
+        title: { type: string, examples: ['Course assigned'] }
+        body: { type: string, examples: ['You have been assigned Fire Safety'] }
+        courseId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
+    # ── Content review (SCRUM-57) ──
+    ReviewState:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, CHANGES_REQUESTED]
+    ReviewDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [revision, decision]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        decision: { type: string, enum: [APPROVE, REQUEST_CHANGES] }
+        comment: { type: [string, 'null'], maxLength: 2000, description: Required for REQUEST_CHANGES }
+    ReviewDecision:
+      type: object
+      properties:
+        action: { type: string, enum: [SUBMITTED, APPROVED, APPROVED_WITHOUT_REVIEW, CHANGES_REQUESTED] }
+        revision: { type: integer }
+        comment: { type: [string, 'null'] }
+        by: { $ref: '#/components/schemas/UserSummary' }
+        at: { type: string, format: date-time }
+    VideoReviewStatus:
+      type: object
+      properties:
+        videoId: { $ref: '#/components/schemas/Id' }
+        courseId: { $ref: '#/components/schemas/Id' }
+        courseVersionId: { $ref: '#/components/schemas/Id' }
+        moduleId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        state: { $ref: '#/components/schemas/ReviewState' }
+        revision: { type: integer }
+        submittedRevision: { type: [integer, 'null'] }
+        approvedRevision: { type: [integer, 'null'] }
+        submittedBy:
+          oneOf:
+            - { $ref: '#/components/schemas/UserSummary' }
+            - { type: 'null' }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        lastDecision:
+          oneOf:
+            - { $ref: '#/components/schemas/ReviewDecision' }
+            - { type: 'null' }
     EnrolmentStatus:
       type: string
       enum: [ASSIGNED, IN_PROGRESS, AWAITING_REVIEW, COMPLETED, FAILED, OVERDUE, WITHDRAWN]

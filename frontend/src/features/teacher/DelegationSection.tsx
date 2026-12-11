@@ -3,6 +3,7 @@ import { useAuth } from '@/auth/authContext';
 import { Card, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import {
+  getCourseVersion,
   grantPermission,
   listCoursePermissions,
   PERMISSION_LABELS,
@@ -175,23 +176,34 @@ export function DelegationSection({
   );
 }
 
-function GrantDialog({
-  course,
-  version,
+/**
+ * Grant or update a Course Creator's access. From a course page the course is fixed; from the
+ * Course Creators page (F-16) `course` is null and the Teacher picks one of `courses`.
+ */
+export function GrantDialog({
+  course: fixedCourse,
+  version: fixedVersion,
+  courses = [],
   existing,
   csrfToken,
   onCancel,
   onSaved,
 }: {
-  course: Course;
+  course: Course | null;
   version: CourseVersion | null;
+  /** Courses the Teacher may grant on, when `course` is null. */
+  courses?: Course[];
   existing: CreatorPermission | null;
   csrfToken: string;
   onCancel: () => void;
   onSaved: (p: CreatorPermission) => void;
 }) {
   const titleId = useId();
+  const courseFieldId = useId();
   const dialog = useRef<HTMLDivElement>(null);
+  const [course, setCourse] = useState<Course | null>(fixedCourse);
+  const [version, setVersion] = useState<CourseVersion | null>(fixedVersion);
+  const [versionLoading, setVersionLoading] = useState(false);
   const modules = version?.modules ?? [];
   const [creator, setCreator] = useState<UserSummary | null>(existing?.creator ?? null);
   const [query, setQuery] = useState('');
@@ -214,6 +226,25 @@ function GrantDialog({
     return () => opener?.focus?.();
   }, []);
 
+  // A course picked in the dialog: load its draft version for the module list.
+  const pickCourse = async (id: string) => {
+    const picked = courses.find((c) => c.id === id) ?? null;
+    setCourse(picked);
+    setVersion(null);
+    setScope('ENTIRE_COURSE');
+    setSelected([]);
+    if (!picked?.draftVersionId) return;
+    setVersionLoading(true);
+    try {
+      setVersion(await getCourseVersion(picked.id, picked.draftVersionId));
+    } catch {
+      // Without the module list only "Entire course" can be chosen.
+      setVersion(null);
+    } finally {
+      setVersionLoading(false);
+    }
+  };
+
   const search = async () => {
     setError(null);
     try {
@@ -234,6 +265,10 @@ function GrantDialog({
     e.preventDefault();
     if (!creator) {
       setError('Choose a Course Creator.');
+      return;
+    }
+    if (!course) {
+      setError('Choose a course.');
       return;
     }
     if (scope === 'SELECTED_MODULES' && selected.length === 0) {
@@ -325,10 +360,34 @@ function GrantDialog({
             )}
           </fieldset>
 
-          <p className="field-label">2. Course</p>
-          <p>
-            {course.title} <span className="muted">({course.courseCode})</span>
-          </p>
+          {fixedCourse ? (
+            <>
+              <p className="field-label">2. Course</p>
+              <p>
+                {fixedCourse.title} <span className="muted">({fixedCourse.courseCode})</span>
+              </p>
+            </>
+          ) : (
+            <div className="stack">
+              <label className="field-label" htmlFor={courseFieldId}>
+                2. Course
+              </label>
+              <select
+                id={courseFieldId}
+                className="input"
+                value={course?.id ?? ''}
+                onChange={(e) => void pickCourse(e.target.value)}
+              >
+                <option value="">Choose one of your courses</option>
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} ({c.courseCode})
+                  </option>
+                ))}
+              </select>
+              {versionLoading && <LoadingState label="Loading modules…" />}
+            </div>
+          )}
 
           <fieldset className="option-grid">
             <legend className="field-label">3. Access scope</legend>

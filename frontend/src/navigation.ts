@@ -1,4 +1,5 @@
 import type { Role } from '@/auth/session';
+import type { IconName } from '@/components/icons';
 
 export interface NavItem {
   /** Path relative to the portal root, e.g. "training" → /learner/training */
@@ -6,6 +7,8 @@ export interface NavItem {
   label: string;
   /** Sprint / phase in which the screen's data becomes real (backend APIs). */
   sprint: number;
+  /** Sidebar icon (staff portals, as in Figma). */
+  icon?: IconName;
 }
 
 /** Learner navigation — order and labels from the Figma sidebar (frames 1:2–1:11). */
@@ -62,29 +65,43 @@ export const adminPageTitles: Array<{ pattern: RegExp; title: string }> = [
 
 /** Teacher portal — Figma "EduComply — Teacher Portal" (314:2) sidebar order. */
 export const teacherNav: NavItem[] = [
-  { path: 'dashboard', label: 'Dashboard', sprint: 1 },
-  { path: 'courses', label: 'My Courses', sprint: 2 },
-  { path: 'creators', label: 'Course Creators', sprint: 2 },
-  { path: 'assignments', label: 'Learner Assignments', sprint: 3 },
-  { path: 'progress', label: 'Learner Progress', sprint: 4 },
-  { path: 'assessments', label: 'Assessments & Results', sprint: 4 },
-  { path: 'profile', label: 'My Profile', sprint: 1 },
+  { path: 'dashboard', label: 'Dashboard', sprint: 1, icon: 'grid' },
+  { path: 'courses', label: 'My Courses', sprint: 2, icon: 'bookOpen' },
+  { path: 'creators', label: 'Course Creators', sprint: 2, icon: 'userPlus' },
+  { path: 'assignments', label: 'Learner Assignments', sprint: 3, icon: 'calendarCheck' },
+  { path: 'progress', label: 'Learner Progress', sprint: 4, icon: 'trending' },
+  { path: 'assessments', label: 'Assessments & Results', sprint: 4, icon: 'barChart' },
+  { path: 'profile', label: 'My Profile', sprint: 1, icon: 'user' },
 ];
 
 export const teacherPageTitles: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/teacher\/courses\/[^/]+\/lessons\/[^/]+\/quizzes$/, title: 'Video & Quiz Editor' },
+  {
+    pattern: /^\/teacher\/courses\/[^/]+\/lessons\/[^/]+\/checkpoints$/,
+    title: 'Video checkpoints',
+  },
+  { pattern: /^\/teacher\/courses\/new$/, title: 'Create new course' },
+  { pattern: /^\/teacher\/courses\/[^/]+\/setup\/\d$/, title: 'Create course' },
   { pattern: /^\/teacher\/courses\/[^/]+$/, title: 'Course details' },
 ];
 
 /** Course Creator portal — Figma "EduComply — Course Creator Portal" (355:3) sidebar order. */
 export const creatorNav: NavItem[] = [
-  { path: 'dashboard', label: 'Dashboard', sprint: 1 },
-  { path: 'assigned', label: 'My Assigned Courses', sprint: 2 },
-  { path: 'courses', label: 'My Own Courses', sprint: 2 },
-  { path: 'submissions', label: 'My Submissions', sprint: 3 },
-  { path: 'profile', label: 'My Profile', sprint: 1 },
+  { path: 'dashboard', label: 'Dashboard', sprint: 1, icon: 'grid' },
+  { path: 'assigned', label: 'My Assigned Courses', sprint: 2, icon: 'bookOpen' },
+  { path: 'courses', label: 'My Own Courses', sprint: 2, icon: 'folderPlus' },
+  { path: 'submissions', label: 'My Submissions', sprint: 3, icon: 'send' },
+  { path: 'profile', label: 'My Profile', sprint: 1, icon: 'user' },
 ];
 
 export const creatorPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/creator\/assigned\/[^/]+$/, title: 'Assigned course' },
+  { pattern: /^\/creator\/courses\/[^/]+\/lessons\/[^/]+\/quizzes$/, title: 'Video & Quiz Editor' },
+  {
+    pattern: /^\/creator\/courses\/[^/]+\/lessons\/[^/]+\/checkpoints$/,
+    title: 'Video checkpoints',
+  },
+  { pattern: /^\/creator\/courses\/new$/, title: 'Create new course' },
+  { pattern: /^\/creator\/courses\/[^/]+\/setup\/\d$/, title: 'Create course' },
   { pattern: /^\/creator\/courses\/[^/]+$/, title: 'Course details' },
 ];

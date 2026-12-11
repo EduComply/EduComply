@@ -109,6 +109,8 @@ export interface CourseModule {
   title: string;
   description: string | null;
   sequenceOrder: number;
+  /** Video lessons in order (SCRUM-17 version responses). */
+  videos?: Array<{ id: string; title: string; sequenceOrder: number }>;
 }
 
 export interface CourseVersion {
@@ -220,6 +222,50 @@ export const createModule = (
     `/courses/${encodeURIComponent(courseId)}/versions/${encodeURIComponent(versionId)}/modules`,
     { body, csrfToken },
   );
+
+// ── Final-assessment settings (SCRUM-19) ──
+export type SelectionMode = 'RANDOM' | 'FIXED';
+export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+
+export interface AssessmentRule {
+  topic: string | null;
+  difficulty: QuestionDifficulty | null;
+  questionCount: number;
+}
+
+export interface AssessmentSettingsInput {
+  passMarkPercent: number;
+  maxAttempts: number;
+  questionCount: number;
+  selectionMode: SelectionMode;
+  questionBankId: string | null;
+  rules: AssessmentRule[];
+}
+
+export interface AssessmentConfig extends AssessmentSettingsInput {
+  id: string;
+  courseVersionId: string;
+  updatedById: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const assessmentPath = (courseId: string, versionId: string) =>
+  `/courses/${encodeURIComponent(courseId)}/versions/${encodeURIComponent(versionId)}/assessment-config`;
+
+export const getAssessmentConfig = (courseId: string, versionId: string, signal?: AbortSignal) =>
+  apiRequest<{ assessmentConfig: AssessmentConfig | null; editable: boolean }>(
+    'GET',
+    assessmentPath(courseId, versionId),
+    opts(signal),
+  );
+
+export const saveAssessmentConfig = (
+  courseId: string,
+  versionId: string,
+  body: AssessmentSettingsInput,
+  csrfToken: string,
+) => apiRequest<AssessmentConfig>('PUT', assessmentPath(courseId, versionId), { body, csrfToken });
 
 // ── Delegation ──
 export const searchCourseCreators = (q: string, signal?: AbortSignal) =>

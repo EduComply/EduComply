@@ -9,6 +9,14 @@ import {
 import type { Clock } from '../../src/modules/access/application/ports.js';
 import { AuthService } from '../../src/modules/auth/application/authService.js';
 import { CourseService } from '../../src/modules/courses/application/courseService.js';
+import { PublishService } from '../../src/modules/courses/application/publishService.js';
+import { SegmentService } from '../../src/modules/courses/application/segmentService.js';
+import { ContentReviewService } from '../../src/modules/contentReview/application/contentReviewService.js';
+import { VideoService } from '../../src/modules/courses/application/videoService.js';
+import { LessonQuizService } from '../../src/modules/lessonQuizzes/application/lessonQuizService.js';
+import { CheckpointService } from '../../src/modules/checkpoints/application/checkpointService.js';
+import { QuestionBankService } from '../../src/modules/questionBanks/application/questionBankService.js';
+import { EnrolmentService } from '../../src/modules/enrolments/application/enrolmentService.js';
 import {
   RedisLoginStateRepository,
   RedisSessionRepository,
@@ -18,6 +26,11 @@ import { MemoryRateLimitStore, type RateLimitStore } from '../../src/shared/http
 import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
 import { MemoryAccess } from './memoryAccess.js';
+import { MemoryContentReview } from './memoryContentReview.js';
+import { MemoryLessonQuiz } from './memoryLessonQuiz.js';
+import { MemoryCheckpoint } from './memoryCheckpoint.js';
+import { MemoryQuestionBank } from './memoryQuestionBank.js';
+import { MemoryEnrolments } from './memoryEnrolments.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
 export const PORTAL = 'http://localhost:5173';
@@ -36,6 +49,11 @@ export function buildAuthApp(
   const store = new MemoryAccess(users.users);
   const clock: Clock = { now: () => new Date(options.now ? options.now() : Date.now()) };
   const access = new AccessService(store, clock);
+  const reviewStore = new MemoryContentReview(store);
+  const bankStore = new MemoryQuestionBank(store);
+  const quizStore = new MemoryLessonQuiz(store, bankStore);
+  const checkpointStore = new MemoryCheckpoint(store, bankStore);
+  const enrolmentStore = new MemoryEnrolments(store);
   users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
     store.transaction((tx) =>
       revokeAccessOnRoleChange(
@@ -55,6 +73,14 @@ export function buildAuthApp(
     auditQuery: auditQueryOf(users),
     access,
     courses: new CourseService(store, clock, (db, list) => access.permissionViews(db, list)),
+    videos: new VideoService(store, clock),
+    segments: new SegmentService(store, clock),
+    publishing: new PublishService(store, clock),
+    reviews: new ContentReviewService(reviewStore, clock),
+    questionBanks: new QuestionBankService(bankStore, clock),
+    lessonQuizzes: new LessonQuizService(quizStore, clock),
+    checkpoints: new CheckpointService(checkpointStore, clock),
+    enrolments: new EnrolmentService(enrolmentStore, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -68,7 +94,19 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users, store, access };
+  return {
+    app,
+    redis,
+    idp,
+    users,
+    store,
+    access,
+    reviewStore,
+    bankStore,
+    quizStore,
+    checkpointStore,
+    enrolmentStore,
+  };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */

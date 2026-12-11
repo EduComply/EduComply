@@ -53,9 +53,23 @@ export const AccessAudit = {
   PermissionUpdated: AuditAction.CreatorPermissionUpdated,
   PermissionRevoked: AuditAction.CreatorPermissionRevoked,
   CourseCreated: AuditAction.CourseCreated,
+  CourseUpdated: AuditAction.CourseUpdated,
+  CourseArchived: AuditAction.CourseArchived,
   VersionCreated: AuditAction.CourseVersionCreated,
+  VersionPublished: AuditAction.CourseVersionPublished,
   ModuleCreated: AuditAction.ModuleCreated,
+  VideoCreated: AuditAction.VideoCreated,
+  VideoUpdated: AuditAction.VideoUpdated,
+  VideoDeleted: AuditAction.VideoDeleted,
+  VideosReordered: AuditAction.VideosReordered,
+  SegmentCreated: AuditAction.SegmentCreated,
+  SegmentUpdated: AuditAction.SegmentUpdated,
+  SegmentDeleted: AuditAction.SegmentDeleted,
+  SegmentSubmitted: AuditAction.SegmentSubmitted,
+  SegmentApproved: AuditAction.SegmentApproved,
+  SegmentRejected: AuditAction.SegmentRejected,
   AccessDenied: AuditAction.AccessDenied,
+  AssessmentConfigUpdated: AuditAction.AssessmentConfigUpdated,
 } as const;
 
 // ── Views ──────────────────────────────────────────────────────────────────────────────────

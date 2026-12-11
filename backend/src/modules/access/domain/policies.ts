@@ -32,6 +32,12 @@ export const SYSTEM_ACTIONS = [
   'course.list_owned',
   'delegation.directory',
   'delegation.list_received',
+  // Sprint 2 (SCRUM-57): a Course Creator's own submissions and the Teacher's feedback.
+  'submission.list_own',
+  // Sprint 2 (SCRUM-20): learner assignment and notifications.
+  'learner.directory',
+  'enrolment.list_own',
+  'notification.list_own',
 ] as const;
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
 
@@ -53,6 +59,9 @@ export const COURSE_ACTIONS = [
   'delegation.revoke',
   'learner.assign',
   'learner.progress.view',
+  // Sprint 2 (SCRUM-18): read the course's question banks, answer keys included. Changes use
+  // 'content.edit_quizzes' without a module (course-level), see authorizeDelegate.
+  'question_bank.view',
 ] as const;
 export type CourseAction = (typeof COURSE_ACTIONS)[number];
 
@@ -162,6 +171,13 @@ const SYSTEM_ROLES: Record<SystemAction, readonly StoredRoleName[]> = {
   'course.list_owned': AUTHORING_ROLES,
   'delegation.directory': ['TEACHER'],
   'delegation.list_received': ['COURSE_CREATOR'],
+  'submission.list_own': ['COURSE_CREATOR'],
+  // Course owners pick learners to assign (needs an entitlement, like learner.assign).
+  'learner.directory': AUTHORING_ROLES,
+  // A learner's own assigned courses ("My Courses"); no acceptance step.
+  'enrolment.list_own': ['LEARNER'],
+  // Every account reads and marks its own notifications.
+  'notification.list_own': ['ADMIN', 'TEACHER', 'COURSE_CREATOR', 'LEARNER', 'REVIEWER'],
 };
 
 export function authorizeSystem(actor: Actor, action: SystemAction): Decision {
@@ -171,6 +187,9 @@ export function authorizeSystem(actor: Actor, action: SystemAction): Decision {
     return forbid('ENTITLEMENT_REQUIRED');
   }
   if (action === 'delegation.directory' && !actor.entitlement.canCreateCourse) {
+    return forbid('ENTITLEMENT_REQUIRED');
+  }
+  if (action === 'learner.directory' && !actor.entitlement.canCreateCourse) {
     return forbid('ENTITLEMENT_REQUIRED');
   }
   return allow();
@@ -277,6 +296,7 @@ function authorizeOwner(actor: Actor, action: CourseAction, course: CourseScope)
     case 'course.view':
     case 'module.view':
     case 'learner.progress.view':
+    case 'question_bank.view':
       return allow('OWNER');
     case 'delegation.view':
     case 'delegation.revoke':
@@ -311,10 +331,18 @@ function authorizeDelegate(
   switch (action) {
     case 'course.view':
       return delegation.canView ? allow('DELEGATED') : forbid('DELEGATE_NOT_PERMITTED');
+    case 'question_bank.view':
+      return courseLevelQuizAccess(delegation);
     case 'module.view':
     case 'content.edit_videos':
     case 'content.edit_quizzes':
     case 'content.submit': {
+      // Question banks belong to the whole course (SCRUM-18): without a module, quiz editing
+      // is course-level and needs an ENTIRE_COURSE grant. A SELECTED_MODULES grant never
+      // widens into course-level rights.
+      if (!resource.module && action === 'content.edit_quizzes') {
+        return courseLevelQuizAccess(delegation);
+      }
       if (!resource.module) return forbid('MODULE_REQUIRED');
       // Outside the delegated modules the module "does not exist" for this creator.
       if (!moduleInScope(delegation, resource.module)) return hidden();
@@ -329,6 +357,12 @@ function authorizeDelegate(
     default:
       return forbid('DELEGATE_NOT_PERMITTED');
   }
+}
+
+/** Course-level quiz content (question banks): ENTIRE_COURSE grants with "edit quizzes" only. */
+function courseLevelQuizAccess(delegation: DelegationScope): Decision {
+  if (delegation.scopeType !== 'ENTIRE_COURSE') return forbid('DELEGATE_NOT_PERMITTED');
+  return delegation.canEditQuizzes ? allow('DELEGATED') : forbid('DELEGATE_NOT_PERMITTED');
 }
 
 /** Convenience: which course actions does the actor hold on this resource? */

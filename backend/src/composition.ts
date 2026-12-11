@@ -9,6 +9,19 @@ import {
   PrismaAccessStore,
 } from './modules/access/infrastructure/prismaAccessStore.js';
 import { CourseService } from './modules/courses/application/courseService.js';
+import { PublishService } from './modules/courses/application/publishService.js';
+import { SegmentService } from './modules/courses/application/segmentService.js';
+import { ContentReviewService } from './modules/contentReview/application/contentReviewService.js';
+import { PrismaContentReviewStore } from './modules/contentReview/infrastructure/prismaContentReviewStore.js';
+import { VideoService } from './modules/courses/application/videoService.js';
+import { LessonQuizService } from './modules/lessonQuizzes/application/lessonQuizService.js';
+import { PrismaLessonQuizStore } from './modules/lessonQuizzes/infrastructure/prismaLessonQuizStore.js';
+import { CheckpointService } from './modules/checkpoints/application/checkpointService.js';
+import { PrismaCheckpointStore } from './modules/checkpoints/infrastructure/prismaCheckpointStore.js';
+import { QuestionBankService } from './modules/questionBanks/application/questionBankService.js';
+import { PrismaQuestionBankStore } from './modules/questionBanks/infrastructure/prismaQuestionBankStore.js';
+import { EnrolmentService } from './modules/enrolments/application/enrolmentService.js';
+import { PrismaEnrolmentStore } from './modules/enrolments/infrastructure/prismaEnrolmentStore.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -43,6 +56,22 @@ export interface AppModules {
   access: AccessService;
   /** Phase 2: minimum course ownership, versions and modules. */
   courses: CourseService;
+  /** Sprint 2 (SCRUM-17): video lessons inside modules. */
+  videos: VideoService;
+  /** Sprint 2 (SCRUM-61): sensitive video segments. */
+  segments: SegmentService;
+  /** Sprint 2 (SCRUM-58): publishing course versions. */
+  publishing: PublishService;
+  /** Sprint 2 (SCRUM-57): content submission and Teacher review. */
+  reviews: ContentReviewService;
+  /** Sprint 2 (SCRUM-18): course-owned reusable question banks. */
+  questionBanks: QuestionBankService;
+  /** Sprint 2 (SCRUM-59): pre-video and post-video quizzes of video lessons. */
+  lessonQuizzes: LessonQuizService;
+  /** Sprint 2 (SCRUM-60): checkpoint questions at video timestamps. */
+  checkpoints: CheckpointService;
+  /** Sprint 2 (SCRUM-20): learner assignment, My Courses and notifications. */
+  enrolments: EnrolmentService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -95,6 +124,26 @@ export function createDefaultModules(
     courses: new CourseService(accessStore, systemClock, (db, list) =>
       access.permissionViews(db, list),
     ),
+    videos: new VideoService(accessStore, systemClock),
+    segments: new SegmentService(accessStore, systemClock),
+    publishing: new PublishService(accessStore, systemClock),
+    reviews: new ContentReviewService(
+      new PrismaContentReviewStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    questionBanks: new QuestionBankService(
+      new PrismaQuestionBankStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    lessonQuizzes: new LessonQuizService(
+      new PrismaLessonQuizStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    checkpoints: new CheckpointService(
+      new PrismaCheckpointStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    enrolments: new EnrolmentService(new PrismaEnrolmentStore(getPrisma, accessStore), systemClock),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,

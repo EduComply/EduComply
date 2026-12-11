@@ -19,7 +19,10 @@ import { QuizPage } from '@/features/learner/pages/QuizPage';
 import { ResultPage } from '@/features/learner/pages/ResultPage';
 import { SettingsPage } from '@/features/learner/pages/SettingsPage';
 import { TrainingPage } from '@/features/learner/pages/TrainingPage';
+import { CheckpointEditorPage } from '@/features/checkpoints/CheckpointEditorPage';
 import { CreatorLayout } from '@/features/creator/CreatorLayout';
+import { LessonQuizEditorPage } from '@/features/quizzes/LessonQuizEditorPage';
+import { CreateCourseStart, CreateCourseSteps } from '@/features/shared/CreateCourseWizard';
 import { CreatorDashboardPage } from '@/features/creator/pages/CreatorDashboardPage';
 import { MySubmissionsPage } from '@/features/creator/pages/CreatorFuturePages';
 import {
@@ -98,7 +101,20 @@ export function App() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<TeacherDashboardPage />} />
         <Route path="courses" element={<TeacherCoursesPage />} />
+        <Route path="courses/new" element={<CreateCourseStart basePath="/teacher/courses" />} />
+        <Route
+          path="courses/:courseId/setup/:step"
+          element={<CreateCourseSteps basePath="/teacher/courses" />}
+        />
         <Route path="courses/:courseId" element={<TeacherCourseDetailPage />} />
+        <Route
+          path="courses/:courseId/lessons/:videoId/quizzes"
+          element={<LessonQuizEditorPage coursePath="/teacher/courses" />}
+        />
+        <Route
+          path="courses/:courseId/lessons/:videoId/checkpoints"
+          element={<CheckpointEditorPage coursePath="/teacher/courses" />}
+        />
         <Route path="creators" element={<CourseCreatorsPage />} />
         <Route path="assignments" element={<LearnerAssignmentsPage />} />
         <Route path="progress" element={<LearnerProgressPage />} />
@@ -121,7 +137,20 @@ export function App() {
         <Route path="assigned" element={<AssignedCoursesPage />} />
         <Route path="assigned/:courseId" element={<AssignedCourseDetailPage />} />
         <Route path="courses" element={<CreatorOwnCoursesPage />} />
+        <Route path="courses/new" element={<CreateCourseStart basePath="/creator/courses" />} />
+        <Route
+          path="courses/:courseId/setup/:step"
+          element={<CreateCourseSteps basePath="/creator/courses" />}
+        />
         <Route path="courses/:courseId" element={<CreatorOwnCourseDetailPage />} />
+        <Route
+          path="courses/:courseId/lessons/:videoId/quizzes"
+          element={<LessonQuizEditorPage coursePath="/creator/courses" />}
+        />
+        <Route
+          path="courses/:courseId/lessons/:videoId/checkpoints"
+          element={<CheckpointEditorPage coursePath="/creator/courses" />}
+        />
         <Route path="submissions" element={<MySubmissionsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<NotFoundPage embedded />} />

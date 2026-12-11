@@ -71,13 +71,29 @@ model User {
   createdCourses        Course[]                  @relation("CourseCreatedBy")
   createdVersions       CourseVersion[]           @relation("VersionCreatedBy")
   createdModules        CourseModule[]            @relation("ModuleCreatedBy")
+  createdVideos         Video[]                   @relation("VideoCreatedBy")
+  createdSegments       VideoSegment[]            @relation("SegmentCreatedBy")
+  approvedSegments      VideoSegment[]            @relation("SegmentApprovedBy")
+  submittedVideoReviews VideoReview[]             @relation("VideoReviewSubmittedBy")
+  contentReviewEvents   ContentReviewEvent[]      @relation("ContentReviewActor")
   creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
   grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
+  assessmentConfigs     AssessmentConfig[]        @relation("AssessmentConfigUpdatedBy")
   revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
   entitlements          AccessEntitlement[]       @relation("EntitlementUser")
   grantedEntitlements   AccessEntitlement[]       @relation("EntitlementGrantedBy")
   activatedEntitlements AccessEntitlement[]       @relation("EntitlementActivatedBy")
   revokedEntitlements   AccessEntitlement[]       @relation("EntitlementRevokedBy")
+  createdQuestionBanks  QuestionBank[]            @relation("QuestionBankCreatedBy")
+  archivedQuestionBanks QuestionBank[]            @relation("QuestionBankArchivedBy")
+  createdQuestions      Question[]                @relation("QuestionCreatedBy")
+  retiredQuestions      Question[]                @relation("QuestionRetiredBy")
+  questionRevisions     QuestionRevision[]        @relation("QuestionRevisionCreatedBy")
+  lessonQuizItems       LessonQuizQuestion[]      @relation("LessonQuizQuestionCreatedBy")
+  createdCheckpoints    VideoCheckpoint[]         @relation("VideoCheckpointCreatedBy")
+  enrolments            Enrolment[]               @relation("EnrolmentLearner")
+  assignedEnrolments    Enrolment[]               @relation("EnrolmentAssignedBy")
+  notifications         Notification[]
 
   @@index([roleId])
   @@map("user")
@@ -149,6 +165,16 @@ enum CourseVersionStatus {
   @@map("course_version_status")
 }
 
+/// SCRUM-61: review state of a sensitive video segment
+enum SegmentStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+
+  @@map("segment_status")
+}
+
 /// COURSE_CREATOR_PERMISSION.scope_type
 enum PermissionScopeType {
   ENTIRE_COURSE
@@ -190,10 +216,14 @@ model Course {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  owner       User                      @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy   User                      @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  versions    CourseVersion[]
-  permissions CourseCreatorPermission[]
+  owner               User                      @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy           User                      @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  versions            CourseVersion[]
+  permissions         CourseCreatorPermission[]
+  contentReviewEvents ContentReviewEvent[]
+  questionBanks       QuestionBank[]
+  enrolments          Enrolment[]
+  notifications       Notification[]
 
   @@index([ownerId])
   @@map("course")
@@ -219,6 +249,8 @@ model CourseVersion {
   createdBy   User                      @relation("VersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   modules     CourseModule[]
   permissions CourseCreatorPermission[]
+  enrolments  Enrolment[]
+  assessment  AssessmentConfig?
 
   @@unique([courseId, versionNumber])
   @@unique([id, courseId])
@@ -239,6 +271,7 @@ model CourseModule {
   courseVersion     CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
   createdBy         User                      @relation("ModuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   permissionModules CreatorPermissionModule[]
+  videos            Video[]
 
   @@unique([courseVersionId, sequenceOrder])
   @@unique([id, courseVersionId])
@@ -342,4 +375,407 @@ model DeploymentEnvironment {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("deployment_environment")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sprint 2 — SCRUM-17 video lessons (ER v4 VIDEO), placed inside a MODULE of a course
+// version. Editable only while the version is DRAFT (trigger "video_guard", migration
+// 20261211000000). Private delivery, upload and validation arrive in Sprint 3.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// ER v4 VIDEO. sequence_order is unique within the module; the composite FK
+/// (module_id, course_version_id) keeps a video inside its module's version.
+/// storage_key is the video reference (object key or URL); NULL until a video is attached.
+model Video {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  courseVersionId      String   @map("course_version_id") @db.Uuid
+  moduleId             String   @map("module_id") @db.Uuid
+  title                String   @db.VarChar(200)
+  description          String?
+  sequenceOrder        Int      @map("sequence_order") @db.SmallInt
+  durationSeconds      Int?     @map("duration_seconds")
+  storageKey           String?  @map("storage_key") @db.VarChar(500)
+  requiredWatchPercent Int      @default(100) @map("required_watch_percent") @db.SmallInt
+  createdById          String   @map("created_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  module      CourseModule         @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  createdBy   User                 @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  segments    VideoSegment[]
+  review      VideoReview?
+  checkpoints VideoCheckpoint[]
+  quizItems   LessonQuizQuestion[]
+
+  @@unique([moduleId, sequenceOrder])
+  @@index([courseVersionId])
+  @@map("video")
+}
+
+/// SCRUM-61: a sensitive part of a video lesson with a warning for learners. Learners only ever
+/// see APPROVED segments. No overlap per video (exclusion constraint in the migration); changes
+/// only while the lesson's version is DRAFT (segment_guard trigger).
+model VideoSegment {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  videoId       String        @map("video_id") @db.Uuid
+  startSeconds  Int           @map("start_seconds")
+  endSeconds    Int           @map("end_seconds")
+  warningText   String        @map("warning_text") @db.VarChar(500)
+  status        SegmentStatus @default(DRAFT)
+  reviewComment String?       @map("review_comment") @db.VarChar(1000)
+  createdById   String        @map("created_by_id") @db.Uuid
+  approvedById  String?       @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime?     @map("approved_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  video      Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  createdBy  User  @relation("SegmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User? @relation("SegmentApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([videoId, startSeconds])
+  @@map("video_segment")
+}
+
+// ── Sprint 2: content submission and Teacher review (SCRUM-57) ─────────────────────────────
+// Rules Prisma cannot express (review row created with each video, revision bump and edit
+// lock on content changes, valid transitions, append-only history) are hand-written in
+// migration 20261213000000_content_review.
+
+enum ContentReviewState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  CHANGES_REQUESTED
+
+  @@map("content_review_state")
+}
+
+enum ContentReviewAction {
+  SUBMITTED
+  APPROVED
+  APPROVED_WITHOUT_REVIEW
+  CHANGES_REQUESTED
+
+  @@map("content_review_action")
+}
+
+/// Review state of one video lesson. Created with the video (trigger video_review_init); every
+/// content change of the video increments `revision` and returns it to DRAFT (trigger
+/// video_review_on_edit), so an approval always belongs to the exact revision reviewed.
+model VideoReview {
+  videoId           String             @id @map("video_id") @db.Uuid
+  courseVersionId   String             @map("course_version_id") @db.Uuid
+  state             ContentReviewState @default(DRAFT)
+  revision          Int                @default(1)
+  submittedRevision Int?               @map("submitted_revision")
+  approvedRevision  Int?               @map("approved_revision")
+  submittedById     String?            @map("submitted_by_id") @db.Uuid
+  submittedAt       DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  video       Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  submittedBy User? @relation("VideoReviewSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+
+  @@index([courseVersionId, state])
+  @@index([submittedById])
+  @@map("video_review")
+}
+
+/// Append-only history of submissions and review decisions (comments included). Kept even if
+/// a draft video is later deleted, so video_id has no foreign key.
+model ContentReviewEvent {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  videoId         String              @map("video_id") @db.Uuid
+  courseId        String              @map("course_id") @db.Uuid
+  courseVersionId String              @map("course_version_id") @db.Uuid
+  revision        Int
+  action          ContentReviewAction
+  actorId         String              @map("actor_id") @db.Uuid
+  comment         String?
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  actor  User   @relation("ContentReviewActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([videoId, id])
+  @@index([courseId])
+  @@map("content_review_event")
+}
+
+// ── Sprint 2: reusable question banks (SCRUM-18) ───────────────────────────────────────────
+// Rules Prisma cannot express (per-type answer checks on the options JSON, append-only
+// revisions, no deletes, the partial unique bank name) are hand-written in migration
+// 20261211000000_question_bank.
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+
+  @@map("question_type")
+}
+
+/// Shared with SCRUM-19 selection rules (same name and values as its migration; created
+/// idempotently so either migration may be applied first).
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+
+  @@map("question_difficulty")
+}
+
+/// A reusable bank of questions owned by one course. Never deleted: archiving is one-way and
+/// makes the bank read-only (published versions may still refer to its question revisions).
+model QuestionBank {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  courseId     String    @map("course_id") @db.Uuid
+  name         String    @db.VarChar(150)
+  description  String?
+  createdById  String    @map("created_by_id") @db.Uuid
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  archivedById String?   @map("archived_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy  User       @relation("QuestionBankCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  archivedBy User?      @relation("QuestionBankArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict)
+  questions  Question[]
+
+  @@unique([id, courseId])
+  @@index([courseId])
+  @@map("question_bank")
+}
+
+/// Stable identity of a question (what quizzes and checkpoints refer to). Its content lives in
+/// append-only revisions; current_revision names the one shown for editing. Retiring is
+/// one-way; old revisions stay readable for published course versions.
+model Question {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  bankId          String    @map("bank_id") @db.Uuid
+  courseId        String    @map("course_id") @db.Uuid
+  currentRevision Int       @map("current_revision")
+  createdById     String    @map("created_by_id") @db.Uuid
+  retiredAt       DateTime? @map("retired_at") @db.Timestamptz(6)
+  retiredById     String?   @map("retired_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// Composite key: a question can never sit in a bank of another course.
+  bank        QuestionBank         @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
+  createdBy   User                 @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  retiredBy   User?                @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+  revisions   QuestionRevision[]
+  quizItems   LessonQuizQuestion[]
+  checkpoints VideoCheckpoint[]
+
+  @@index([bankId])
+  @@index([courseId])
+  @@map("question")
+}
+
+/// One immutable version of a question's content. options is a JSON array of
+/// { id, text, isCorrect, feedback } checked per type by question_revision_options_chk.
+model QuestionRevision {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  questionId     String             @map("question_id") @db.Uuid
+  revisionNumber Int                @map("revision_number")
+  type           QuestionType
+  prompt         String
+  topic          String?            @db.VarChar(100)
+  difficulty     QuestionDifficulty
+  explanation    String?
+  options        Json               @db.JsonB
+  createdById    String             @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("QuestionRevisionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([questionId, revisionNumber])
+  @@index([topic])
+  @@map("question_revision")
+}
+
+// ── Sprint 2: pre-video and post-video quizzes of a video lesson (SCRUM-59) ────────────────
+// Same-course questions, draft-only changes and no retired questions are enforced by the
+// trigger "lesson_quiz_guard" in migration 20261212100000_lesson_quizzes.
+
+/// PRE: before the video (any score continues). POST: after (or during) the video, compared
+/// with PRE.
+enum LessonQuizKind {
+  PRE
+  POST
+
+  @@map("lesson_quiz_kind")
+}
+
+/// One question of a lesson's PRE or POST quiz, in order. Refers to the question's stable id;
+/// the revision shown is the question's current one while the version is a draft (pinning at
+/// publish is SCRUM-58's job).
+model LessonQuizQuestion {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  videoId       String         @map("video_id") @db.Uuid
+  kind          LessonQuizKind
+  questionId    String         @map("question_id") @db.Uuid
+  sequenceOrder Int            @map("sequence_order") @db.SmallInt
+  createdById   String         @map("created_by_id") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("LessonQuizQuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([videoId, kind, questionId])
+  @@unique([videoId, kind, sequenceOrder])
+  @@index([questionId])
+  @@map("lesson_quiz_question")
+}
+
+// ── Sprint 2: embedded checkpoint questions at video timestamps (SCRUM-60) ─────────────────
+// Time rules against the lesson duration, draft-only changes and same-course active questions
+// are enforced by the trigger "checkpoint_guard" in migration 20261212200000_video_checkpoints.
+
+/// The video pauses at timestamp_seconds and asks the question. A wrong answer replays from
+/// replay_from_seconds before another try (learner playback: SCRUM-27 / SCRUM-66).
+model VideoCheckpoint {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  videoId           String   @map("video_id") @db.Uuid
+  timestampSeconds  Int      @map("timestamp_seconds")
+  replayFromSeconds Int      @map("replay_from_seconds")
+  questionId        String   @map("question_id") @db.Uuid
+  createdById       String   @map("created_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("VideoCheckpointCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([videoId, timestampSeconds])
+  @@index([questionId])
+  @@map("video_checkpoint")
+}
+
+// ── Sprint 2: learner assignment and notifications (SCRUM-20) ──────────────────────────────
+// Rules Prisma cannot express (one active enrolment per learner and course, published
+// versions only, owner-only assignment, immutable version pin, no deletes) are hand-written
+// in migration 20261212000000_learner_enrolment.
+
+/// ASSIGNED on creation; later sprints move it on (IN_PROGRESS, COMPLETED). WITHDRAWN and
+/// COMPLETED end the enrolment (ended_at set), so the learner can be assigned again.
+enum EnrolmentStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  WITHDRAWN
+
+  @@map("enrolment_status")
+}
+
+enum NotificationType {
+  COURSE_ASSIGNED
+
+  @@map("notification_type")
+}
+
+/// A learner's assignment to the EXACT published course version (Architecture V2.1). The
+/// version is pinned at assignment and never replaced, even when a newer version is
+/// published. At most one active (ended_at IS NULL) enrolment per learner and course.
+model Enrolment {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  learnerId       String          @map("learner_id") @db.Uuid
+  courseId        String          @map("course_id") @db.Uuid
+  courseVersionId String          @map("course_version_id") @db.Uuid
+  assignedById    String          @map("assigned_by_id") @db.Uuid
+  assignedAt      DateTime        @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  status          EnrolmentStatus @default(ASSIGNED)
+  endedAt         DateTime?       @map("ended_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  learner       User           @relation("EnrolmentLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  assignedBy    User           @relation("EnrolmentAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+  course        Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// Composite key: the pinned version always belongs to the enrolment's course.
+  courseVersion CourseVersion  @relation(fields: [courseVersionId, courseId], references: [id, courseId], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([learnerId])
+  @@index([courseId])
+  @@index([courseVersionId])
+  @@map("enrolment")
+}
+
+/// In-app notification for one user ("You have been assigned <course>"). Content is
+/// immutable; only read_at may be set, once.
+model Notification {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  type        NotificationType
+  title       String           @db.VarChar(200)
+  body        String
+  courseId    String?          @map("course_id") @db.Uuid
+  enrolmentId String?          @map("enrolment_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt      DateTime?        @map("read_at") @db.Timestamptz(6)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course    Course?    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  enrolment Enrolment? @relation(fields: [enrolmentId], references: [id], onDelete: Restrict)
+
+  @@index([userId, id])
+  @@map("notification")
+}
+
+// ── Sprint 2: final-assessment settings (SCRUM-19) ─────────────────────────────────────────
+
+/// RANDOM: a new draw of questions for every attempt. FIXED: every learner gets the same set.
+enum AssessmentSelectionMode {
+  RANDOM
+  FIXED
+
+  @@map("assessment_selection_mode")
+}
+
+/// Final-assessment settings of one course version: pass mark, attempts and how questions are
+/// drawn. Follows the version: changes only while the version is DRAFT (trigger
+/// assessment_config_guard). Range CHECK constraints live in the migration SQL.
+/// question_bank_id has no foreign key yet: SCRUM-18 adds it with the question_bank table.
+model AssessmentConfig {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  courseVersionId String                  @unique @map("course_version_id") @db.Uuid
+  passMarkPercent Int                     @map("pass_mark_percent") @db.SmallInt
+  maxAttempts     Int                     @map("max_attempts") @db.SmallInt
+  questionCount   Int                     @map("question_count") @db.SmallInt
+  selectionMode   AssessmentSelectionMode @default(RANDOM) @map("selection_mode")
+  questionBankId  String?                 @map("question_bank_id") @db.Uuid
+  updatedById     String                  @map("updated_by_id") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  courseVersion CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
+  updatedBy     User                      @relation("AssessmentConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  rules         AssessmentSelectionRule[]
+
+  @@index([updatedById])
+  @@map("assessment_config")
+}
+
+/// "Draw question_count questions about topic and/or of difficulty." When a config has rules,
+/// their counts add up to the config's question_count (checked by the use case).
+model AssessmentSelectionRule {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  assessmentConfigId String              @map("assessment_config_id") @db.Uuid
+  sequenceOrder      Int                 @map("sequence_order") @db.SmallInt
+  topic              String?             @db.VarChar(100)
+  difficulty         QuestionDifficulty?
+  questionCount      Int                 @map("question_count") @db.SmallInt
+
+  assessmentConfig AssessmentConfig @relation(fields: [assessmentConfigId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentConfigId, sequenceOrder])
+  @@map("assessment_selection_rule")
 }

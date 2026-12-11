@@ -5,6 +5,11 @@ import { createDefaultModules, type AppModules } from './composition.js';
 import { accessRouter } from './modules/access/presentation/accessRouter.js';
 import { auditRouter } from './modules/audit/presentation/auditRouter.js';
 import { coursesRouter } from './modules/courses/presentation/coursesRouter.js';
+import { contentReviewRouter } from './modules/contentReview/presentation/contentReviewRouter.js';
+import { lessonQuizRouter } from './modules/lessonQuizzes/presentation/lessonQuizRouter.js';
+import { checkpointRouter } from './modules/checkpoints/presentation/checkpointRouter.js';
+import { questionBankRouter } from './modules/questionBanks/presentation/questionBankRouter.js';
+import { enrolmentRouter } from './modules/enrolments/presentation/enrolmentRouter.js';
 import { createAuthGuards } from './modules/auth/presentation/authGuards.js';
 import { authRouter } from './modules/auth/presentation/authRouter.js';
 import { usersRouter } from './modules/users/presentation/usersRouter.js';
@@ -74,7 +79,21 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(API_PREFIX, usersRouter({ guards, admin: modules.userAdmin }));
   app.use(API_PREFIX, auditRouter({ guards, audit: modules.auditQuery }));
   app.use(API_PREFIX, accessRouter({ guards, access: modules.access }));
-  app.use(API_PREFIX, coursesRouter({ guards, courses: modules.courses }));
+  app.use(
+    API_PREFIX,
+    coursesRouter({
+      guards,
+      courses: modules.courses,
+      videos: modules.videos,
+      segments: modules.segments,
+      publishing: modules.publishing,
+    }),
+  );
+  app.use(API_PREFIX, contentReviewRouter({ guards, reviews: modules.reviews }));
+  app.use(API_PREFIX, questionBankRouter({ guards, questionBanks: modules.questionBanks }));
+  app.use(API_PREFIX, lessonQuizRouter({ guards, lessonQuizzes: modules.lessonQuizzes }));
+  app.use(API_PREFIX, checkpointRouter({ guards, checkpoints: modules.checkpoints }));
+  app.use(API_PREFIX, enrolmentRouter({ guards, enrolments: modules.enrolments }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
