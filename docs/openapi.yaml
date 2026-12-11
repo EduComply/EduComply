@@ -954,10 +954,22 @@ paths:
     post:
       tags: [Courses]
       operationId: publishCourseVersion
-      summary: Freeze the version; it becomes immutable
+      summary: Publish a DRAFT version; it becomes immutable
+      description: |
+        Owner whose effective entitlement includes publishing (403 `ENTITLEMENT_REQUIRED`
+        otherwise; delegates 403). Only a DRAFT can be published (409 `VERSION_NOT_EDITABLE`).
+        Readiness: at least one module, no empty module, every lesson has a video reference and
+        a duration, every sensitive segment APPROVED. All blockers are listed in `errors`
+        (422 `PUBLISH_BLOCKED`, each message starting with its reason code: `NO_MODULES`,
+        `EMPTY_MODULE`, `VIDEO_MISSING`, `DURATION_MISSING`, `SEGMENT_NOT_APPROVED`).
+        Planned with SCRUM-57: all delegated content APPROVED.
+        Effects (one transaction): status PUBLISHED, `publishedAt`, `contentHash` (SHA-256 of the
+        version's content); the previously published version becomes ARCHIVED; the course
+        becomes PUBLISHED. Empty body.
       x-roles: [TEACHER, COURSE_CREATOR]
       x-authorization: course.publish
-      x-audit: COURSE_VERSION_PUBLISHED
+      x-audit: course_version.published
+      x-implementation: phase-2
       parameters:
         - { $ref: '#/components/parameters/CourseId' }
         - { $ref: '#/components/parameters/VersionId' }
@@ -967,9 +979,39 @@ paths:
           description: Published
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CourseVersion' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/CourseVersion'
+                  - type: object
+                    properties:
+                      archivedVersionId:
+                        type: [string, 'null']
+                        format: uuid
+                        description: The previously published version, now ARCHIVED
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+  /courses/{courseId}/versions/{versionId}/publish-check:
+    get:
+      tags: [Courses]
+      operationId: checkCourseVersionPublish
+      summary: What would block publishing this version now ("Review & Publish" step)
+      description: Owner only. Same checks as publishing, without changing anything.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view (owner)
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/CourseId' }
+        - { $ref: '#/components/parameters/VersionId' }
+      responses:
+        '200':
+          description: Readiness
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishCheck' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /courses/{courseId}/versions/{versionId}/modules/{moduleId}/videos:
     parameters:
       - { $ref: '#/components/parameters/CourseId' }
@@ -2995,6 +3037,22 @@ components:
             storageKey: { type: [string, 'null'] }
             requiredWatchPercent: { type: integer }
             createdById: { $ref: '#/components/schemas/Id' }
+    PublishCheck:
+      type: object
+      required: [ready, blockers]
+      properties:
+        ready: { type: boolean }
+        blockers:
+          type: array
+          items:
+            type: object
+            required: [path, code, message]
+            properties:
+              path: { type: string, example: 'video:0193a5b2-…' }
+              code:
+                type: string
+                enum: [NO_MODULES, EMPTY_MODULE, VIDEO_MISSING, DURATION_MISSING, SEGMENT_NOT_APPROVED]
+              message: { type: string }
     SegmentStatus:
       type: string
       enum: [DRAFT, SUBMITTED, APPROVED, REJECTED]
