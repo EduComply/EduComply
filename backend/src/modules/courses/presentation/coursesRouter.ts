@@ -4,6 +4,7 @@ import { validate, validated } from '../../../shared/http/validate.js';
 import { requestContext, rethrowAccessError } from '../../access/presentation/accessRouter.js';
 import type { AuthGuards } from '../../auth/presentation/authGuards.js';
 import type { CourseService } from '../application/courseService.js';
+import type { PublishService } from '../application/publishService.js';
 import type { SegmentService } from '../application/segmentService.js';
 import type { VideoService } from '../application/videoService.js';
 
@@ -100,10 +101,11 @@ export function coursesRouter(deps: {
   courses: CourseService;
   videos: VideoService;
   segments: SegmentService;
+  publishing: PublishService;
 }): Router {
   const router = Router();
   const { authenticated } = deps.guards;
-  const { courses, videos, segments } = deps;
+  const { courses, videos, segments, publishing } = deps;
 
   router.get('/courses', ...authenticated, validate({ query: ListQuery }), async (req, res) => {
     try {
@@ -354,6 +356,37 @@ export function coursesRouter(deps: {
         const { videoId } = validated<z.infer<typeof VideoIdParams>>(req, 'params');
         await videos.remove(req.auth!.user, videoId, requestContext(req));
         res.status(204).end();
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  // ── SCRUM-58 publishing ──
+  router.get(
+    '/courses/:courseId/versions/:versionId/publish-check',
+    ...authenticated,
+    validate({ params: VersionParams }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId } = validated<z.infer<typeof VersionParams>>(req, 'params');
+        res.json(await publishing.check(req.auth!.user, courseId, versionId));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.post(
+    '/courses/:courseId/versions/:versionId/publish',
+    ...authenticated,
+    validate({ params: VersionParams }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId } = validated<z.infer<typeof VersionParams>>(req, 'params');
+        res.json(
+          await publishing.publish(req.auth!.user, courseId, versionId, requestContext(req)),
+        );
       } catch (err) {
         rethrowAccessError(err);
       }

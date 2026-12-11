@@ -81,6 +81,7 @@ export function createApp(options: AppOptions = {}): Express {
       courses: modules.courses,
       videos: modules.videos,
       segments: modules.segments,
+      publishing: modules.publishing,
     }),
   );
 
