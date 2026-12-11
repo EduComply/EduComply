@@ -1,12 +1,10 @@
-# Content submission and Teacher review (SCRUM-57): design and contract
+# Content submission and Teacher review (SCRUM-57)
 
-Status: **partly implemented.** The review state machine is built and tested
-(`backend/src/modules/contentReview/domain/reviewWorkflow.ts`). Persistence and endpoints
-wait for the video lesson table of SCRUM-17 (Himasha): reviews belong to lessons, and this
-item must not create a competing lesson schema. This note is the contract both sides build
-against.
+Status: **implemented** on `feature/SCRUM-57-content-review`, built on the SCRUM-17 video
+lesson table (`video`). Endpoints are in `docs/openapi.yaml` (tag `ContentReview`,
+`x-implementation: sprint-2`).
 
-## State machine (implemented)
+## State machine
 
 ```
 DRAFT ──submit──▶ SUBMITTED ──approve──────────▶ APPROVED
@@ -14,88 +12,82 @@ DRAFT ──submit──▶ SUBMITTED ──approve─────────�
   └──────── edit (from APPROVED or CHANGES_REQUESTED) ────────┘
 ```
 
-| Rule                                                                                                            | Error                      |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Every content change increments `revision` and returns the lesson to DRAFT (clears approval)                    | —                          |
-| SUBMITTED content cannot be edited until reviewed (proposed default, decision 1)                                | 409 `CONTENT_UNDER_REVIEW` |
-| Only DRAFT can be submitted (CHANGES_REQUESTED must be edited first)                                            | 409 `NOT_SUBMITTABLE`      |
-| Only SUBMITTED can be reviewed                                                                                  | 409 `NOT_SUBMITTED`        |
-| Submit and review name the revision they saw; it must still be current                                          | 409 `STALE_REVISION`       |
-| Request changes needs a comment (≤ 2000 characters); approve takes an optional one                              | 422 `COMMENT_REQUIRED`     |
-| Owners skip review: on submit, an Independent Creator's or the owning Teacher's own content is approved at once | —                          |
+| Rule                                                                                         | Error                      |
+| -------------------------------------------------------------------------------------------- | -------------------------- |
+| Every content change of a video increments its revision and returns it to DRAFT              | —                          |
+| A video waiting for review cannot be edited (enforced by PostgreSQL)                         | 409 (database conflict)    |
+| Only DRAFT can be submitted (CHANGES_REQUESTED must be edited first)                         | 409 `NOT_SUBMITTABLE`      |
+| Only SUBMITTED can be reviewed                                                               | 409 `NOT_SUBMITTED`        |
+| Submit and review name the revision they saw; it must still be current                       | 409 `STALE_REVISION`       |
+| Request changes needs a comment (≤ 2000 characters); approve takes an optional one           | 422 `COMMENT_REQUIRED`     |
+| Owners skip review: the owning Teacher's or an Independent Creator's submit approves at once | —                          |
+| Reviews change only while the version is DRAFT                                               | 409 `VERSION_NOT_EDITABLE` |
 
-`isPublishable(content, ownerRole)` is the publish check for **SCRUM-58**: on a
-Teacher-owned course every lesson must be APPROVED **at its current revision**; courses of
-Independent Course Creators need no review.
+"Content change" means `title`, `description`, `duration_seconds`, `storage_key` or
+`required_watch_percent`. Reordering videos is not a content change.
 
-## Who (existing policies in `access/domain/policies.ts`, already tested)
+## Endpoints
 
-- Submit: `content.submit` with the lesson's module — a delegate with "can submit" inside the
-  delegated modules (outside → 404, without the flag → 403), or the owner with an entitlement.
-- Review: `content.review` — only the owning **Teacher** (no entitlement needed; archived
-  course → 403). Delegates 403, Independent Creators 403 (they have nothing to review),
-  Admins, Learners and other users 404.
+| Method and path                   | Policy                | Notes                                                          |
+| --------------------------------- | --------------------- | -------------------------------------------------------------- |
+| `POST /videos/{videoId}/submit`   | `content.submit`      | `{ revision }`                                                 |
+| `POST /videos/{videoId}/review`   | `content.review`      | `{ revision, decision: APPROVE \| REQUEST_CHANGES, comment? }` |
+| `GET /videos/{videoId}/reviews`   | `module.view`         | Status and full history with comments                          |
+| `GET /courses/{courseId}/reviews` | `content.review`      | Teacher's queue; `?state=` (default SUBMITTED, or ALL)         |
+| `GET /me/submissions`             | `submission.list_own` | Course Creator's own submissions, with the Teacher's feedback  |
 
-## Proposed persistence (to add with or after the SCRUM-17 lesson table)
+Who: a delegate with "can submit" inside the delegated modules (outside → 404, without the
+flag → 403), or the owner with an entitlement, submits. Only the owning Teacher reviews.
+Delegates and Independent Creators get 403; Admins, Learners and other users get 404.
 
-Columns on the lesson table (owned by SCRUM-17):
+## Persistence (migration `20261213000000_content_review`)
 
-| Column               | Type                                                                        | Notes                                                                     |
-| -------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `review_state`       | enum `content_review_state` (DRAFT, SUBMITTED, APPROVED, CHANGES_REQUESTED) | default DRAFT                                                             |
-| `revision`           | integer > 0                                                                 | +1 on every content UPDATE (trigger)                                      |
-| `submitted_revision` | integer, nullable                                                           |                                                                           |
-| `approved_revision`  | integer, nullable                                                           | CHECK: non-null ⇔ `review_state = 'APPROVED'`, and then equals `revision` |
+- `video_review`: one row per video (created by trigger `video_review_init`; removed with a
+  deleted draft video). Holds `state`, `revision`, `submitted_revision`, `approved_revision`,
+  submitter and time. CHECK constraints keep it consistent; trigger `video_review_guard` allows
+  only valid transitions and only while the version is DRAFT.
+- Trigger `video_review_on_edit` on `video` bumps the revision on a content change, and refuses
+  the change while the video is SUBMITTED.
+- `content_review_event`: append-only history of every submission and decision, with comments.
+- The `video` table gains only these triggers; none of its columns change.
 
-New table owned by SCRUM-57, append-only (history of every decision):
+## Concurrency and audit
 
+Submit and review lock, in one transaction:
+
+1. the course, the actor's and owner's user rows, and the actor's grant (FOR SHARE, the F-01
+   pattern);
+2. then the version, the video and its review row (FOR UPDATE, the same course → version →
+   video order as SCRUM-17's edits).
+
+A concurrent edit either commits first (the review then fails with STALE_REVISION) or is
+refused while the video is SUBMITTED. A committed race test proves an approval never covers
+content the Teacher did not see.
+
+Audit events, in the same transaction: `content.submitted`, `content.approved`,
+`content.approved_without_review` and `content.changes_requested`. Refusals write
+`authz.denied`.
+
+## For SCRUM-58 (publishing): plug-in for `reviewBlockers`
+
+`publishService.ts` already has an empty `reviewBlockers()`. After both branches are merged:
+
+```ts
+import { reviewBlockersOf } from '../../contentReview/application/contentReviewService.js';
+// in loadContent: const reviews = await db.listVersionReviews([version.id]);
+// in blockersOf:  ...reviewBlockersOf(videos, reviews, ownerRole)
 ```
-content_review(
-  id uuid pk, lesson_id uuid fk → lesson, lesson_revision int,
-  action  enum (SUBMITTED, APPROVED, APPROVED_WITHOUT_REVIEW, CHANGES_REQUESTED),
-  actor_id uuid fk → user, comment text null, created_at timestamptz
-)
-```
 
-Database guarantees to add with it: a trigger that bumps `revision` and resets
-`review_state` to DRAFT on any content change (so even a direct UPDATE cannot keep a stale
-approval); `content_review` rows never updated or deleted; a lesson in a PUBLISHED version is
-immutable (already the rule for modules — the lesson table must follow it).
+It returns `CONTENT_NOT_APPROVED` for every video of a Teacher-owned course that is not
+APPROVED at its current revision. Independent Creators' courses never need review. The
+publish use case needs a store that offers `listVersionReviews` (`ContentReviewReader`).
 
-## Proposed endpoints (planned in `docs/openapi.yaml`, tag `ContentReview`)
+## Decisions taken (to confirm with the team)
 
-| Method and path                                   | Policy                                     | Body / result                                                  |
-| ------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
-| `POST /lessons/{lessonId}/submit`                 | `content.submit`                           | `{ revision }` → lesson review status                          |
-| `POST /lessons/{lessonId}/review`                 | `content.review`                           | `{ revision, decision: APPROVE \| REQUEST_CHANGES, comment? }` |
-| `GET /courses/{courseId}/reviews?state=SUBMITTED` | `content.review`                           | Teacher's queue for one course                                 |
-| `GET /me/submissions`                             | new `submission.list_own` (COURSE_CREATOR) | The creator's own submissions and feedback                     |
-| `GET /lessons/{lessonId}/reviews`                 | `module.view`                              | Review history (comments) of one lesson                        |
-
-All bodies `z.strictObject`; status, reviewer and submitter are never taken from the client.
-
-## Concurrency and audit (same pattern as SCRUM-18 / F-01)
-
-Submit and review run in one transaction that locks the course, the actor's and owner's user
-rows and the actor's grant FOR SHARE, then the lesson row FOR UPDATE, re-checks the policy and
-the revision, writes the new state, a `content_review` row and the audit event
-(`content.submitted`, `content.approved`, `content.changes_requested`). A concurrent edit
-either waits for the review (and then returns the lesson to DRAFT) or commits first (and the
-review fails with `STALE_REVISION`). A revoked grant or a role change during submit is handled
-by the FOR SHARE locks.
-
-## SCRUM-61 (sensitive segments)
-
-Segments have their own states (DRAFT, SUBMITTED, APPROVED, REJECTED) and use
-`content.review` for approval. They should reuse the same rules (revision-exact approval,
-comment on rejection) but keep their own enum; do not assume the lesson states.
-
-## Open decisions (team)
-
-1. **Edits while SUBMITTED:** locked until reviewed (implemented default), or allowed and the
-   submission is withdrawn back to DRAFT?
-2. **Teacher's own edits on a Teacher course:** approved on submit (implemented), or should the
-   Teacher's own content be publishable without any submit step?
-3. **Revision identity:** a `revision` counter on the lesson row (proposed) versus SCRUM-17's
-   versioning of lessons inside course versions (D-7). Agree with Himasha before migrating.
-4. **Approve comment:** optional (implemented) or required?
+1. Edits while SUBMITTED are **locked** until the Teacher reviews.
+2. The owning Teacher's own submit approves at once (the Teacher is the reviewer).
+3. **New draft versions need re-approval:** videos copied into a new draft version start as
+   DRAFT revision 1 (a new version is new content to sign off).
+4. The approve comment is optional.
+5. Sensitive segments (SCRUM-61) keep their own approval; they are not part of a video's
+   content revision.

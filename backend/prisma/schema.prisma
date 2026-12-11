@@ -72,6 +72,8 @@ model User {
   createdVersions       CourseVersion[]           @relation("VersionCreatedBy")
   createdModules        CourseModule[]            @relation("ModuleCreatedBy")
   createdVideos         Video[]                   @relation("VideoCreatedBy")
+  submittedVideoReviews VideoReview[]             @relation("VideoReviewSubmittedBy")
+  contentReviewEvents   ContentReviewEvent[]      @relation("ContentReviewActor")
   creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
   grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
   revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
@@ -191,10 +193,11 @@ model Course {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  owner       User                      @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  createdBy   User                      @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  versions    CourseVersion[]
-  permissions CourseCreatorPermission[]
+  owner               User                      @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy           User                      @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  versions            CourseVersion[]
+  permissions         CourseCreatorPermission[]
+  contentReviewEvents ContentReviewEvent[]
 
   @@index([ownerId])
   @@map("course")
@@ -371,8 +374,75 @@ model Video {
 
   module    CourseModule @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
   createdBy User         @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  review    VideoReview?
 
   @@unique([moduleId, sequenceOrder])
   @@index([courseVersionId])
   @@map("video")
+}
+
+// ── Sprint 2: content submission and Teacher review (SCRUM-57) ─────────────────────────────
+// Rules Prisma cannot express (review row created with each video, revision bump and edit
+// lock on content changes, valid transitions, append-only history) are hand-written in
+// migration 20261213000000_content_review.
+
+enum ContentReviewState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  CHANGES_REQUESTED
+
+  @@map("content_review_state")
+}
+
+enum ContentReviewAction {
+  SUBMITTED
+  APPROVED
+  APPROVED_WITHOUT_REVIEW
+  CHANGES_REQUESTED
+
+  @@map("content_review_action")
+}
+
+/// Review state of one video lesson. Created with the video (trigger video_review_init); every
+/// content change of the video increments `revision` and returns it to DRAFT (trigger
+/// video_review_on_edit), so an approval always belongs to the exact revision reviewed.
+model VideoReview {
+  videoId           String             @id @map("video_id") @db.Uuid
+  courseVersionId   String             @map("course_version_id") @db.Uuid
+  state             ContentReviewState @default(DRAFT)
+  revision          Int                @default(1)
+  submittedRevision Int?               @map("submitted_revision")
+  approvedRevision  Int?               @map("approved_revision")
+  submittedById     String?            @map("submitted_by_id") @db.Uuid
+  submittedAt       DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  video       Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  submittedBy User? @relation("VideoReviewSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+
+  @@index([courseVersionId, state])
+  @@index([submittedById])
+  @@map("video_review")
+}
+
+/// Append-only history of submissions and review decisions (comments included). Kept even if
+/// a draft video is later deleted, so video_id has no foreign key.
+model ContentReviewEvent {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  videoId         String              @map("video_id") @db.Uuid
+  courseId        String              @map("course_id") @db.Uuid
+  courseVersionId String              @map("course_version_id") @db.Uuid
+  revision        Int
+  action          ContentReviewAction
+  actorId         String              @map("actor_id") @db.Uuid
+  comment         String?
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  actor  User   @relation("ContentReviewActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([videoId, id])
+  @@index([courseId])
+  @@map("content_review_event")
 }

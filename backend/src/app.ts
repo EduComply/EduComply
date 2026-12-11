@@ -5,6 +5,7 @@ import { createDefaultModules, type AppModules } from './composition.js';
 import { accessRouter } from './modules/access/presentation/accessRouter.js';
 import { auditRouter } from './modules/audit/presentation/auditRouter.js';
 import { coursesRouter } from './modules/courses/presentation/coursesRouter.js';
+import { contentReviewRouter } from './modules/contentReview/presentation/contentReviewRouter.js';
 import { createAuthGuards } from './modules/auth/presentation/authGuards.js';
 import { authRouter } from './modules/auth/presentation/authRouter.js';
 import { usersRouter } from './modules/users/presentation/usersRouter.js';
@@ -75,6 +76,7 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(API_PREFIX, auditRouter({ guards, audit: modules.auditQuery }));
   app.use(API_PREFIX, accessRouter({ guards, access: modules.access }));
   app.use(API_PREFIX, coursesRouter({ guards, courses: modules.courses, videos: modules.videos }));
+  app.use(API_PREFIX, contentReviewRouter({ guards, reviews: modules.reviews }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

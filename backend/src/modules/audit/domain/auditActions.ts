@@ -27,6 +27,11 @@ export const AuditAction = {
   EntitlementRevoked: 'entitlement.revoked',
   EntitlementExpired: 'entitlement.expired',
   AccessDenied: 'authz.denied',
+  // Sprint 2 — content submission and Teacher review (SCRUM-57)
+  ContentSubmitted: 'content.submitted',
+  ContentApproved: 'content.approved',
+  ContentApprovedWithoutReview: 'content.approved_without_review',
+  ContentChangesRequested: 'content.changes_requested',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;

@@ -9,6 +9,8 @@ import {
   PrismaAccessStore,
 } from './modules/access/infrastructure/prismaAccessStore.js';
 import { CourseService } from './modules/courses/application/courseService.js';
+import { ContentReviewService } from './modules/contentReview/application/contentReviewService.js';
+import { PrismaContentReviewStore } from './modules/contentReview/infrastructure/prismaContentReviewStore.js';
 import { VideoService } from './modules/courses/application/videoService.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
@@ -46,6 +48,8 @@ export interface AppModules {
   courses: CourseService;
   /** Sprint 2 (SCRUM-17): video lessons inside modules. */
   videos: VideoService;
+  /** Sprint 2 (SCRUM-57): content submission and Teacher review. */
+  reviews: ContentReviewService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -99,6 +103,10 @@ export function createDefaultModules(
       access.permissionViews(db, list),
     ),
     videos: new VideoService(accessStore, systemClock),
+    reviews: new ContentReviewService(
+      new PrismaContentReviewStore(getPrisma, accessStore),
+      systemClock,
+    ),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,
