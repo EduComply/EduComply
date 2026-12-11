@@ -184,6 +184,161 @@ describe('Teacher portal', () => {
     });
   });
 
+  it('My Courses: search and status filters with counts; no invented learner figures', async () => {
+    const PUBLISHED = {
+      ...COURSE,
+      id: 'course-2',
+      title: 'Respect at Work',
+      courseCode: 'RESP-101',
+      status: 'PUBLISHED',
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/permissions': () => json(200, perms()),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE, PUBLISHED], page: { nextCursor: null, limit: 100 } }),
+    });
+    renderApp('/teacher/courses');
+    const table = await screen.findByRole('table', { name: 'Your courses' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    const filters = screen.getByRole('group', { name: 'Filter by status' });
+    expect(within(filters).getByRole('button', { name: 'Published 1' })).toBeTruthy();
+    fireEvent.click(within(filters).getByRole('button', { name: 'Draft 1' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('Inclusive Communication')).toBeTruthy();
+    fireEvent.click(within(filters).getByRole('button', { name: 'All 2' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search your courses' }), {
+      target: { value: 'resp' },
+    });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(
+      within(table).getByRole('link', { name: 'View details of Respect at Work' }),
+    ).toHaveProperty('pathname', '/teacher/courses/course-2');
+    expect(within(table).getAllByText('–').length).toBeGreaterThan(0);
+  });
+
+  it('Course Creators page: a table of grants, with "–" for last activity (F-16)', async () => {
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/granted-creator-permissions': () => json(200, { data: [GRANT] }),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE], page: { nextCursor: null, limit: 100 } }),
+    });
+    renderApp('/teacher/creators');
+    const table = await screen.findByRole('table', { name: /Course Creators with access/ });
+    const row = within(table).getAllByRole('row')[1]!;
+    expect(within(row).getByText('Ravindu Senanayake')).toBeTruthy();
+    expect(within(row).getByText('Inclusive Communication · Module 2')).toBeTruthy();
+    expect(within(row).getByText('Active')).toBeTruthy();
+    expect(within(row).getByText('–')).toBeTruthy();
+    expect(
+      within(row).getByRole('link', { name: /View permissions of Ravindu Senanayake/ }),
+    ).toHaveProperty('pathname', '/teacher/courses/course-1');
+    expect(screen.getByText('What Course Creators can’t see')).toBeTruthy();
+  });
+
+  it('grants access from the Course Creators page after choosing a course', async () => {
+    const fetch = mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/granted-creator-permissions': () => json(200, { data: [] }),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE], page: { nextCursor: null, limit: 100 } }),
+      '/api/v1/courses/course-1/versions/v1': () => json(200, VERSION),
+      '/api/v1/courses/course-1/creator-permissions': () => json(201, GRANT),
+      '/api/v1/course-creators': () =>
+        json(200, {
+          data: [{ id: 'creator-1', displayName: 'Ravindu Senanayake', email: 'r@uni.test' }],
+        }),
+    });
+    renderApp('/teacher/creators');
+    expect(await screen.findByRole('heading', { name: 'No Course Creators yet' })).toBeTruthy();
+    const open = screen.getByRole('button', { name: 'Grant Creator Access' });
+    await waitFor(() => expect(open).toHaveProperty('disabled', false));
+    fireEvent.click(open);
+    const dialog = screen.getByRole('dialog', { name: 'Grant Course Creator access' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Choose' }));
+    fireEvent.change(within(dialog).getByLabelText('2. Course'), {
+      target: { value: 'course-1' },
+    });
+    const selected = within(dialog).getByRole('radio', { name: /Selected modules/ });
+    await waitFor(() => expect(selected).toHaveProperty('disabled', false));
+    fireEvent.click(selected);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Module 1: Understanding/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save permissions' }));
+    expect(await screen.findByText(/Access granted to Ravindu Senanayake/)).toBeTruthy();
+    const [url, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!;
+    expect(String(url)).toContain('/courses/course-1/creator-permissions');
+    expect(JSON.parse(String(init!.body))).toMatchObject({
+      creatorId: 'creator-1',
+      scopeType: 'SELECTED_MODULES',
+      courseVersionId: 'v1',
+      moduleIds: ['m1'],
+    });
+  });
+
+  it('Create Course wizard: basic information, then modules, then review (publish not yet available)', async () => {
+    const created = { ...COURSE, id: 'course-new', title: 'Conflict Resolution at Work' };
+    const fetch = mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/permissions': () => json(200, perms()),
+      '/api/v1/courses': (_u, init) =>
+        init?.method === 'POST'
+          ? json(201, created)
+          : json(200, { data: [], page: { nextCursor: null, limit: 100 } }),
+      '/api/v1/courses/course-new': () => json(200, created),
+      '/api/v1/courses/course-new/versions/v1': () =>
+        json(200, { ...VERSION, courseId: 'course-new' }),
+    });
+    renderApp('/teacher/courses');
+    fireEvent.click(await screen.findByRole('link', { name: 'Create new course' }));
+    const steps = await screen.findByRole('list', { name: 'Create course steps' });
+    expect(
+      within(steps).getByText('Basic information').closest('li')!.getAttribute('aria-current'),
+    ).toBe('step');
+    fireEvent.change(screen.getByLabelText('Course title'), {
+      target: { value: 'Conflict Resolution at Work' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Course structure' }));
+    expect(await screen.findByRole('heading', { name: 'Structure summary' })).toBeTruthy();
+    const [, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!;
+    expect(JSON.parse(String(init!.body))).toEqual({ title: 'Conflict Resolution at Work' });
+    expect(await screen.findByText('2 modules')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Modules' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Training content' }));
+    expect(await screen.findByText('Training content is not available yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Final assessment' }));
+    expect(await screen.findByText('Final assessment is not available yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Review & publish' }));
+    expect(await screen.findByRole('heading', { name: 'Review your course' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Publish course' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('link', { name: 'Save as draft' }).getAttribute('href')).toBe(
+      '/teacher/courses/course-new',
+    );
+  });
+
+  it('Course Details: hero with real module count and "–" for figures not in the API', async () => {
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/courses/course-1': () => json(200, COURSE),
+      '/api/v1/courses/course-1/versions/v1': () => json(200, VERSION),
+      '/api/v1/courses/course-1/creator-permissions': () => json(200, { data: [] }),
+    });
+    renderApp('/teacher/courses/course-1');
+    expect(await screen.findByRole('heading', { name: 'Inclusive Communication' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Modules', { selector: 'dt' })).toBeTruthy());
+    const stat = (label: string) =>
+      screen.getByText(label, { selector: 'dt' }).parentElement!.querySelector('dd')!.textContent;
+    await waitFor(() => expect(stat('Modules')).toBe('2'));
+    expect(stat('Assigned learners')).toBe('–');
+    expect(stat('Avg. completion')).toBe('–');
+    expect(screen.getByText('Module 2 · In practice')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Continue course setup' }).getAttribute('href')).toBe(
+      '/teacher/courses/course-1/setup/2',
+    );
+  });
+
   it('a course the Teacher cannot see shows "Course not found" (server 404)', async () => {
     mockFetch({
       '/api/v1/me': () => json(200, TEACHER),
@@ -204,7 +359,7 @@ describe('Course Creator portal', () => {
     });
     renderApp('/creator/courses');
     expect(await screen.findByText('Course creation is not available.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Create new course' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create new course' })).toBeNull();
   });
 
   it('lists delegated courses separately from independent access', async () => {
@@ -217,6 +372,56 @@ describe('Course Creator portal', () => {
     expect(screen.getByText(/Module 2: In practice/)).toBeTruthy();
     expect(screen.getByText('Create or edit quizzes')).toBeTruthy();
     expect(screen.queryByText('Create or edit videos')).toBeNull();
+  });
+
+  it('assigned course detail lists only shared modules and what the creator may not do', async () => {
+    const DELEGATED = {
+      ...COURSE,
+      access: { relation: 'DELEGATED', actions: ['course.view'], permission: GRANT },
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, CREATOR),
+      '/api/v1/courses/course-1': () => json(200, DELEGATED),
+      '/api/v1/courses/course-1/versions/v1': () =>
+        json(200, { ...VERSION, restricted: true, modules: [VERSION.modules[1]] }),
+    });
+    renderApp('/creator/assigned/course-1');
+    expect(await screen.findByText('Module 2 · In practice', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/Understanding/)).toBeNull();
+    expect(screen.getByText(/Other modules of this course are not shared/)).toBeTruthy();
+    const rows = within(screen.getByRole('list', { name: 'Your permissions' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent?.trim());
+    expect(rows).toContain('Allowed: View content');
+    expect(rows).toContain('Not allowed: Create or edit videos');
+    expect(rows).toContain('Not allowed: Publish the course');
+  });
+
+  it('assigned course cards show the Teacher and filter by search', async () => {
+    const OTHER = {
+      ...GRANT,
+      id: 'perm-2',
+      courseId: 'course-9',
+      courseTitle: 'Respect at Work',
+      courseCode: 'RESP-101',
+      scopeType: 'ENTIRE_COURSE' as const,
+      modules: [],
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, CREATOR),
+      '/api/v1/me/creator-permissions': () => json(200, { data: [GRANT, OTHER] }),
+    });
+    renderApp('/creator/assigned');
+    const list = await screen.findByRole('list', { name: 'Assigned courses' });
+    expect(within(list).getAllByText('Teacher: Anjali Weerasinghe', { exact: false })).toHaveLength(
+      2,
+    );
+    expect(within(list).getByText('Entire course')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search your assigned courses' }), {
+      target: { value: 'respect' },
+    });
+    expect(screen.queryByRole('link', { name: 'Inclusive Communication' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Respect at Work' })).toBeTruthy();
   });
 });
 

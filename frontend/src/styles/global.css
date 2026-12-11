@@ -2932,3 +2932,653 @@ button {
   font-size: var(--ec-text-sm);
   font-weight: 700;
 }
+
+/* SCRUM-21: staff sidebar icons (Figma Teacher 314:2, Course Creator 355:3) */
+.shell-staff .nav-icon {
+  flex: none;
+  opacity: 0.85;
+}
+
+.shell-staff .nav a[aria-current='page'] .nav-icon {
+  opacity: 1;
+}
+
+/* SCRUM-21: Course Creators table (Figma 322:225, review F-16) */
+.person-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.person-cell p {
+  margin: 0;
+}
+
+.avatar-sm {
+  width: 32px;
+  height: 32px;
+  font-size: var(--ec-text-xs);
+}
+
+.creators-table .chip-list {
+  margin-top: 6px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.creators-info {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ec-space-4);
+  margin-top: var(--ec-space-5);
+}
+
+.creators-info .privacy-note p {
+  margin: 0 0 4px;
+}
+
+.check-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-list svg {
+  color: var(--ec-success, #16a34a);
+}
+
+@media (max-width: 760px) {
+  .creators-info,
+  .check-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* SCRUM-21: My Courses (Figma 319:589) */
+.course-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ec-space-3);
+  margin-bottom: var(--ec-space-4);
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface);
+}
+
+.segmented button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ec-text-muted);
+  font: inherit;
+  font-size: var(--ec-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--ec-topbar-bg);
+  color: var(--ec-primary);
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--ec-primary);
+  outline-offset: 1px;
+}
+
+.segmented-count {
+  margin-left: 4px;
+  font-size: var(--ec-text-xs);
+}
+
+.course-cell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 260px;
+}
+
+.course-cell p {
+  margin: 0;
+}
+
+.course-cell-title {
+  color: var(--ec-primary);
+  font-weight: 700;
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.course-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 96px;
+  height: 56px;
+  border-radius: 6px;
+  color: #fff;
+}
+
+.thumb-amber {
+  background: linear-gradient(135deg, #f5b335, #e07b14);
+}
+
+.thumb-violet {
+  background: linear-gradient(135deg, #b57cf2, #7c3ed8);
+}
+
+.thumb-green {
+  background: linear-gradient(135deg, #34c38f, #138a5c);
+}
+
+.thumb-teal {
+  background: linear-gradient(135deg, #2ec4c4, #1f4f8f);
+}
+
+.thumb-slate {
+  background: linear-gradient(135deg, #94a3b8, #475569);
+}
+
+@media (max-width: 600px) {
+  .course-thumb {
+    width: 64px;
+    height: 44px;
+  }
+
+  .course-cell {
+    min-width: 200px;
+  }
+}
+
+/* SCRUM-21: My Assigned Courses cards (Figma 357:1069) */
+.info-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 var(--ec-space-4);
+  padding: 10px 14px;
+  border-radius: var(--ec-radius-sm);
+  background: #eaf2fd;
+  color: var(--ec-text);
+  font-size: var(--ec-text-sm);
+}
+
+.info-banner svg {
+  flex: none;
+  color: var(--ec-primary);
+}
+
+.assigned-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--ec-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assigned-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.assigned-banner {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 124px;
+  color: #fff;
+}
+
+.banner-teal {
+  background: linear-gradient(135deg, #2cc5a6, #129a86);
+}
+
+.banner-amber {
+  background: linear-gradient(135deg, #f5b335, #e07b14);
+}
+
+.banner-blue {
+  background: linear-gradient(135deg, #2bb6b0, #1f4f8f);
+}
+
+.banner-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6f8ef;
+  color: #11795a;
+  font-size: var(--ec-text-xs);
+  font-weight: 600;
+}
+
+.assigned-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--ec-space-4) var(--ec-space-5) var(--ec-space-5);
+}
+
+.assigned-body p {
+  margin: 0;
+}
+
+.assigned-title {
+  margin: 0;
+  font-size: var(--ec-text-lg, 1.125rem);
+}
+
+.assigned-title a {
+  color: var(--ec-heading, var(--ec-text));
+  text-decoration: none;
+}
+
+.assigned-title a:hover,
+.assigned-title a:focus-visible {
+  text-decoration: underline;
+}
+
+.eyebrow {
+  margin-top: 8px !important;
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bullet-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.card-actions {
+  display: flex;
+  gap: var(--ec-space-3);
+  margin-top: auto;
+  padding-top: var(--ec-space-3);
+}
+
+/* SCRUM-21: Create Course wizard (Figma 320:125 … 321:578) */
+.breadcrumb {
+  margin: 0 0 2px;
+  font-size: var(--ec-text-xs);
+}
+
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0 0 var(--ec-space-4);
+  padding: 16px 20px;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+  list-style: none;
+}
+
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ec-text-muted);
+}
+
+.wizard-step > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.wizard-step-number {
+  font-size: var(--ec-text-xs);
+}
+
+.wizard-step-label {
+  font-size: var(--ec-text-sm);
+  font-weight: 600;
+}
+
+.wizard-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ec-border);
+  border-radius: 50%;
+  font-size: var(--ec-text-xs);
+  font-weight: 700;
+}
+
+.wizard-step.is-current {
+  color: var(--ec-text);
+}
+
+.wizard-step.is-current .wizard-dot {
+  border-color: var(--ec-primary);
+  background: var(--ec-primary);
+  color: #fff;
+}
+
+.wizard-step.is-done {
+  color: var(--ec-text);
+}
+
+.wizard-step.is-done .wizard-dot {
+  border-color: #1fa88f;
+  background: #1fa88f;
+  color: #fff;
+}
+
+.wizard-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--ec-space-4);
+  align-items: start;
+}
+
+.wizard-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ec-space-4);
+}
+
+.info-panel {
+  display: flex;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--ec-radius-card);
+  background: #e8f0fc;
+}
+
+.info-panel svg {
+  flex: none;
+  color: var(--ec-primary);
+}
+
+.info-panel p {
+  margin: 0 0 4px;
+}
+
+.wizard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-3);
+}
+
+.wizard-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ec-space-3);
+  margin-top: var(--ec-space-4);
+  padding: 14px 20px;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.summary-figure {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.check-line.is-ok svg {
+  color: var(--ec-success);
+}
+
+.check-line.is-warn {
+  color: #9a5b00;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: var(--ec-space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.review-row > div {
+  flex: 1;
+}
+
+.review-row p {
+  margin: 0;
+}
+
+.review-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.review-mark.is-ok {
+  background: var(--ec-success);
+}
+
+.review-mark.is-todo {
+  background: #94a3b8;
+}
+
+.btn-block {
+  width: 100%;
+  margin: 8px 0;
+}
+
+@media (max-width: 960px) {
+  .wizard-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* SCRUM-21: Course Details (Figma 319:1126 Teacher, 357:1420 Course Creator) */
+.course-hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-5);
+  margin-bottom: var(--ec-space-4);
+  padding: var(--ec-space-4);
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.course-hero-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 240px;
+  height: 140px;
+  border-radius: var(--ec-radius-sm);
+  color: #fff;
+}
+
+.course-hero-body {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.course-hero-body p {
+  margin: 0;
+}
+
+.course-hero-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.course-hero-heading .page-title {
+  margin: 0;
+}
+
+.course-hero-description {
+  max-width: 70ch;
+}
+
+.course-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 4px 0 0;
+}
+
+.course-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.course-stats dt {
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-xs);
+}
+
+.course-stats dd {
+  margin: 0;
+  font-size: var(--ec-text-lg);
+  font-weight: 700;
+}
+
+.course-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-3);
+  margin-top: 4px;
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--ec-space-4);
+  align-items: start;
+  margin-bottom: var(--ec-space-4);
+}
+
+.card-subtitle {
+  margin: -6px 0 var(--ec-space-3);
+  font-size: var(--ec-text-sm);
+}
+
+.module-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 var(--ec-space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.module-block {
+  padding: 12px 14px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.module-block p {
+  margin: 0 0 2px;
+}
+
+.chip-success {
+  background: #e6f8ef;
+  color: #11795a;
+}
+
+.permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permission-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.permission-list .is-allowed svg {
+  color: var(--ec-success);
+}
+
+.permission-list .is-denied svg {
+  color: #dc2626;
+}
+
+@media (max-width: 960px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .course-hero-thumb {
+    width: 100%;
+    height: 120px;
+  }
+}
