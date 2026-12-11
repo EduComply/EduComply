@@ -84,6 +84,7 @@ model User {
   createdQuestions      Question[]                @relation("QuestionCreatedBy")
   retiredQuestions      Question[]                @relation("QuestionRetiredBy")
   questionRevisions     QuestionRevision[]        @relation("QuestionRevisionCreatedBy")
+  createdCheckpoints    VideoCheckpoint[]         @relation("VideoCheckpointCreatedBy")
 
   @@index([roleId])
   @@map("user")
@@ -375,8 +376,9 @@ model Video {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  module    CourseModule @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
-  createdBy User         @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  module      CourseModule      @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  createdBy   User              @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  checkpoints VideoCheckpoint[]
 
   @@unique([moduleId, sequenceOrder])
   @@index([courseVersionId])
@@ -444,10 +446,11 @@ model Question {
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   /// Composite key: a question can never sit in a bank of another course.
-  bank      QuestionBank       @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
-  createdBy User               @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  retiredBy User?              @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
-  revisions QuestionRevision[]
+  bank        QuestionBank       @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
+  createdBy   User               @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  retiredBy   User?              @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+  revisions   QuestionRevision[]
+  checkpoints VideoCheckpoint[]
 
   @@index([bankId])
   @@index([courseId])
@@ -475,4 +478,29 @@ model QuestionRevision {
   @@unique([questionId, revisionNumber])
   @@index([topic])
   @@map("question_revision")
+}
+
+// ── Sprint 2: embedded checkpoint questions at video timestamps (SCRUM-60) ─────────────────
+// Time rules against the lesson duration, draft-only changes and same-course active questions
+// are enforced by the trigger "checkpoint_guard" in migration 20261212200000_video_checkpoints.
+
+/// The video pauses at timestamp_seconds and asks the question. A wrong answer replays from
+/// replay_from_seconds before another try (learner playback: SCRUM-27 / SCRUM-66).
+model VideoCheckpoint {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  videoId           String   @map("video_id") @db.Uuid
+  timestampSeconds  Int      @map("timestamp_seconds")
+  replayFromSeconds Int      @map("replay_from_seconds")
+  questionId        String   @map("question_id") @db.Uuid
+  createdById       String   @map("created_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("VideoCheckpointCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([videoId, timestampSeconds])
+  @@index([questionId])
+  @@map("video_checkpoint")
 }

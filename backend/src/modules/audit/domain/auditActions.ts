@@ -34,6 +34,10 @@ export const AuditAction = {
   QuestionCreated: 'question.created',
   QuestionRevised: 'question.revised',
   QuestionRetired: 'question.retired',
+  // Sprint 2 — SCRUM-60 checkpoint questions at video timestamps
+  CheckpointCreated: 'checkpoint.created',
+  CheckpointUpdated: 'checkpoint.updated',
+  CheckpointDeleted: 'checkpoint.deleted',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;
