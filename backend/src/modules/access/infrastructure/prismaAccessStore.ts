@@ -211,6 +211,16 @@ function accessTx(db: DbClient): AccessTx {
     getVideo(id) {
       return db.video.findUnique({ where: { id } });
     },
+    async listSegments(videoIds) {
+      if (videoIds.length === 0) return [];
+      return db.videoSegment.findMany({
+        where: { videoId: { in: [...videoIds] } },
+        orderBy: [{ videoId: 'asc' }, { startSeconds: 'asc' }],
+      });
+    },
+    getSegment(id) {
+      return db.videoSegment.findUnique({ where: { id } });
+    },
 
     async getPermission(id) {
       const p = await db.courseCreatorPermission.findUnique({
@@ -291,6 +301,10 @@ function accessTx(db: DbClient): AccessTx {
       await db.$queryRaw`SELECT id FROM "video" WHERE id = ${id}::uuid FOR UPDATE`;
       return db.video.findUnique({ where: { id } });
     },
+    async lockSegment(id) {
+      await db.$queryRaw`SELECT id FROM "video_segment" WHERE id = ${id}::uuid FOR UPDATE`;
+      return db.videoSegment.findUnique({ where: { id } });
+    },
     async lockPermission(id) {
       await db.$queryRaw`SELECT id FROM "course_creator_permission" WHERE id = ${id}::uuid FOR UPDATE`;
       return this.getPermission(id);
@@ -323,6 +337,15 @@ function accessTx(db: DbClient): AccessTx {
     },
     async deleteVideo(id) {
       await db.video.delete({ where: { id } });
+    },
+    insertSegment(data) {
+      return db.videoSegment.create({ data });
+    },
+    updateSegment(id, change) {
+      return db.videoSegment.update({ where: { id }, data: change });
+    },
+    async deleteSegment(id) {
+      await db.videoSegment.delete({ where: { id } });
     },
     async reorderVideos(moduleId, orderedIds) {
       // Two passes keep UNIQUE (module_id, sequence_order) valid at every statement:

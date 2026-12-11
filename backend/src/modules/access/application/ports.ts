@@ -101,6 +101,50 @@ export type VideoChange = Partial<
   >
 >;
 
+/** SCRUM-61: review state of a sensitive segment. Learners only ever see APPROVED. */
+export type SegmentStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+/** SCRUM-61: a sensitive part [start, end) of a video lesson, with a warning for learners. */
+export interface SegmentRecord {
+  id: string;
+  videoId: string;
+  startSeconds: number;
+  endSeconds: number;
+  warningText: string;
+  status: SegmentStatus;
+  /** The Teacher's comment when the segment was rejected. */
+  reviewComment: string | null;
+  createdById: string;
+  approvedById: string | null;
+  approvedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NewSegment {
+  videoId: string;
+  startSeconds: number;
+  endSeconds: number;
+  warningText: string;
+  status: SegmentStatus;
+  approvedById: string | null;
+  approvedAt: Date | null;
+  createdById: string;
+}
+
+export type SegmentChange = Partial<
+  Pick<
+    SegmentRecord,
+    | 'startSeconds'
+    | 'endSeconds'
+    | 'warningText'
+    | 'status'
+    | 'reviewComment'
+    | 'approvedById'
+    | 'approvedAt'
+  >
+>;
+
 export interface PermissionRecord {
   id: string;
   courseId: string;
@@ -210,6 +254,9 @@ export interface AccessReader {
   /** Videos of the given modules, ordered by module and sequence order. */
   listVideos(moduleIds: readonly string[]): Promise<VideoRecord[]>;
   getVideo(id: string): Promise<VideoRecord | null>;
+  /** SCRUM-61: segments of these lessons, ordered by video then start time. */
+  listSegments(videoIds: readonly string[]): Promise<SegmentRecord[]>;
+  getSegment(id: string): Promise<SegmentRecord | null>;
 }
 
 export interface AccessTx extends AccessReader {
@@ -232,6 +279,7 @@ export interface AccessTx extends AccessReader {
   /** FOR UPDATE on the module: serialises video ordering within the module. */
   lockModule(versionId: string, moduleId: string): Promise<ModuleRecord | null>;
   lockVideo(id: string): Promise<VideoRecord | null>;
+  lockSegment(id: string): Promise<SegmentRecord | null>;
 
   insertEntitlement(data: NewEntitlement): Promise<EntitlementRecord>;
   updateEntitlement(id: string, change: EntitlementStatusChange): Promise<EntitlementRecord>;
@@ -262,6 +310,9 @@ export interface AccessTx extends AccessReader {
   insertVideo(data: NewVideo): Promise<VideoRecord>;
   updateVideo(id: string, change: VideoChange): Promise<VideoRecord>;
   deleteVideo(id: string): Promise<void>;
+  insertSegment(data: NewSegment): Promise<SegmentRecord>;
+  updateSegment(id: string, change: SegmentChange): Promise<SegmentRecord>;
+  deleteSegment(id: string): Promise<void>;
   /** Sets sequence_order = position + 1 for the ids, in the order given (all of one module). */
   reorderVideos(moduleId: string, orderedIds: readonly string[]): Promise<void>;
 

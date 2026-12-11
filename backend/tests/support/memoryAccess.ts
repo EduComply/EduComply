@@ -11,7 +11,10 @@ import type {
   NewEntitlement,
   NewPermission,
   PermissionRecord,
+  NewSegment,
   NewVideo,
+  SegmentChange,
+  SegmentRecord,
   UserBrief,
   VersionRecord,
   VideoChange,
@@ -25,6 +28,7 @@ interface State {
   versions: VersionRecord[];
   modules: ModuleRecord[];
   videos: VideoRecord[];
+  segments: SegmentRecord[];
   permissions: PermissionRecord[];
   entitlements: EntitlementRecord[];
   audit: AuditInput[];
@@ -54,6 +58,7 @@ export class MemoryAccess implements AccessStore {
     versions: [],
     modules: [],
     videos: [],
+    segments: [],
     permissions: [],
     entitlements: [],
     audit: [],
@@ -88,6 +93,35 @@ export class MemoryAccess implements AccessStore {
       nextId: () => this.nextId(),
     };
     const perm = (id: string) => s().permissions.find((p) => p.id === id) ?? null;
+    /** Same rules as the video_segment CHECKs, exclusion constraint and segment_guard. */
+    const checkSegment = (g: SegmentRecord, selfId: string | null) => {
+      if (g.startSeconds < 0 || g.endSeconds <= g.startSeconds) {
+        throw new ConstraintViolation('video_segment_range_chk');
+      }
+      if (g.warningText.trim() === '') {
+        throw new ConstraintViolation('video_segment_warning_not_blank_chk');
+      }
+      if ((g.status === 'APPROVED') !== (g.approvedById !== null && g.approvedAt !== null)) {
+        throw new ConstraintViolation('video_segment_approval_chk');
+      }
+      const video = s().videos.find((v) => v.id === g.videoId);
+      const version = s().versions.find((v) => v.id === video?.courseVersionId);
+      if (version?.status !== 'DRAFT') throw new ConstraintViolation('segment_guard');
+      if (video?.durationSeconds == null || g.endSeconds > video.durationSeconds) {
+        throw new ConstraintViolation('segment_guard');
+      }
+      if (
+        s().segments.some(
+          (o) =>
+            o.id !== selfId &&
+            o.videoId === g.videoId &&
+            o.startSeconds < g.endSeconds &&
+            g.startSeconds < o.endSeconds,
+        )
+      ) {
+        throw new ConstraintViolation('video_segment_no_overlap_excl');
+      }
+    };
     const reader: AccessTx = {
       async getUser(id) {
         return self.brief(self.users.get(id));
@@ -175,6 +209,14 @@ export class MemoryAccess implements AccessStore {
       async getVideo(id) {
         return s().videos.find((v) => v.id === id) ?? null;
       },
+      async listSegments(videoIds) {
+        return s()
+          .segments.filter((g) => videoIds.includes(g.videoId))
+          .sort((a, b) => a.videoId.localeCompare(b.videoId) || a.startSeconds - b.startSeconds);
+      },
+      async getSegment(id) {
+        return s().segments.find((g) => g.id === id) ?? null;
+      },
       async findModulesInCourse(courseId, ids) {
         const versions = new Set(
           s()
@@ -254,6 +296,9 @@ export class MemoryAccess implements AccessStore {
       async lockVideo(id) {
         return s().videos.find((v) => v.id === id) ?? null;
       },
+      async lockSegment(id) {
+        return s().segments.find((g) => g.id === id) ?? null;
+      },
       async insertVideo(data: NewVideo) {
         const version = s().versions.find((v) => v.id === data.courseVersionId);
         if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
@@ -278,6 +323,17 @@ export class MemoryAccess implements AccessStore {
         if (!row) throw new ConstraintViolation('video_not_found');
         const version = s().versions.find((v) => v.id === row.courseVersionId);
         if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
+        if (change.durationSeconds !== undefined) {
+          const last = Math.max(
+            0,
+            ...s()
+              .segments.filter((g) => g.videoId === id)
+              .map((g) => g.endSeconds),
+          );
+          if (last > 0 && (change.durationSeconds === null || change.durationSeconds < last)) {
+            throw new ConstraintViolation('video_duration_covers_segments');
+          }
+        }
         Object.assign(row, change, { updatedAt: new Date() });
         return row;
       },
@@ -286,6 +342,36 @@ export class MemoryAccess implements AccessStore {
         const version = s().versions.find((v) => v.id === row?.courseVersionId);
         if (version?.status !== 'DRAFT') throw new ConstraintViolation('video_guard');
         s().videos = s().videos.filter((v) => v.id !== id);
+        // ON DELETE CASCADE
+        s().segments = s().segments.filter((g) => g.videoId !== id);
+      },
+      async insertSegment(data: NewSegment) {
+        const row: SegmentRecord = {
+          id: self.nextId(),
+          ...data,
+          reviewComment: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        checkSegment(row, null);
+        s().segments.push(row);
+        return row;
+      },
+      async updateSegment(id, change: SegmentChange) {
+        const row = s().segments.find((g) => g.id === id);
+        if (!row) throw new ConstraintViolation('video_segment_not_found');
+        const next = { ...row, ...change, updatedAt: new Date() };
+        checkSegment(next, id);
+        Object.assign(row, next);
+        return row;
+      },
+      async deleteSegment(id) {
+        const row = s().segments.find((g) => g.id === id);
+        if (!row) return;
+        const video = s().videos.find((v) => v.id === row.videoId);
+        const version = s().versions.find((v) => v.id === video?.courseVersionId);
+        if (version?.status !== 'DRAFT') throw new ConstraintViolation('segment_guard');
+        s().segments = s().segments.filter((g) => g.id !== id);
       },
       async reorderVideos(moduleId, orderedIds) {
         orderedIds.forEach((id, i) => {
