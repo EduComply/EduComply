@@ -1171,6 +1171,163 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  # ── SCRUM-61 sensitive video segments ──
+  /videos/{videoId}/segments:
+    parameters: [{ $ref: '#/components/parameters/VideoId' }]
+    get:
+      tags: [Videos]
+      operationId: listSegments
+      summary: Sensitive segments of a lesson, by start time (all review states)
+      description: |
+        Authoring view for the owner and delegates whose scope includes the lesson's module.
+        Learners only ever receive APPROVED segments, through playback (Sprint 3, SCRUM-63).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      responses:
+        '200':
+          description: Segments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Segment' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Videos]
+      operationId: createSegment
+      summary: Mark a sensitive part of a lesson (DRAFT)
+      description: |
+        `0 <= startSeconds < endSeconds <= durationSeconds` of the lesson (422
+        `INVALID_SEGMENT_RANGE`, `SEGMENT_OUTSIDE_VIDEO`, `VIDEO_DURATION_REQUIRED`). Segments of
+        a lesson never overlap (409 `SEGMENT_OVERLAP`; touching ends are allowed). Only while
+        the version is DRAFT (409 `VERSION_NOT_EDITABLE`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.created
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentInput' }
+      responses:
+        '201':
+          description: Created
+          headers: { Location: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /segments/{segmentId}:
+    parameters: [{ $ref: '#/components/parameters/SegmentId' }]
+    patch:
+      tags: [Videos]
+      operationId: updateSegment
+      summary: Change a segment's times or warning (it becomes DRAFT again)
+      description: |
+        An approval covers the exact times and text, so any real change resets the segment to
+        DRAFT and clears the approval or rejection comment. Same range rules as create.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.updated
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentPatch' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    delete:
+      tags: [Videos]
+      operationId: deleteSegment
+      summary: Remove a segment (draft versions only)
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_videos
+      x-audit: video_segment.deleted
+      x-implementation: phase-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /segments/{segmentId}/submit:
+    post:
+      tags: [Videos]
+      operationId: submitSegment
+      summary: Send a DRAFT or REJECTED segment to the Teacher for approval
+      description: |
+        DRAFT or REJECTED → SUBMITTED (otherwise 409 `INVALID_SEGMENT_STATE`). Delegates need
+        "can submit". An Independent Course Creator owning the course has no reviewer: the
+        segment becomes APPROVED directly (audited as `video_segment.approved`).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.submit
+      x-audit: video_segment.submitted
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/SegmentId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      responses:
+        '200':
+          description: Submitted (or approved, for an Independent Course Creator)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /segments/{segmentId}/review:
+    post:
+      tags: [Videos]
+      operationId: reviewSegment
+      summary: The owning Teacher approves or rejects a segment
+      description: |
+        Only the Teacher who owns the course (`content.review`). APPROVE a SUBMITTED segment or
+        the Teacher's own DRAFT; REJECT a SUBMITTED segment with a comment (422
+        `COMMENT_REQUIRED`). Other states → 409 `INVALID_SEGMENT_STATE`.
+      x-roles: [TEACHER]
+      x-authorization: content.review
+      x-audit: [video_segment.approved, video_segment.rejected]
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/SegmentId' }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SegmentReview' }
+      responses:
+        '200':
+          description: Reviewed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Segment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /videos/{videoId}/upload-url:
     post:
       tags: [Videos]
@@ -2480,6 +2637,7 @@ components:
     CourseId: { name: courseId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VersionId: { name: versionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     ModuleId: { name: moduleId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    SegmentId: { name: segmentId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     VideoId: { name: videoId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     CheckpointId: { name: checkpointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     BankId: { name: bankId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -2837,6 +2995,52 @@ components:
             storageKey: { type: [string, 'null'] }
             requiredWatchPercent: { type: integer }
             createdById: { $ref: '#/components/schemas/Id' }
+    SegmentStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, APPROVED, REJECTED]
+    SegmentInput:
+      type: object
+      required: [startSeconds, endSeconds, warningText]
+      additionalProperties: false
+      properties:
+        startSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        endSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        warningText: { type: string, minLength: 1, maxLength: 500 }
+    SegmentPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        startSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        endSeconds: { type: integer, minimum: 0, maximum: 86400 }
+        warningText: { type: string, minLength: 1, maxLength: 500 }
+    SegmentReview:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+        comment:
+          type: string
+          minLength: 3
+          maxLength: 1000
+          description: Required when rejecting
+    Segment:
+      allOf:
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          required: [id, videoId, startSeconds, endSeconds, warningText, status]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            videoId: { $ref: '#/components/schemas/Id' }
+            startSeconds: { type: integer }
+            endSeconds: { type: integer }
+            warningText: { type: string }
+            status: { $ref: '#/components/schemas/SegmentStatus' }
+            reviewComment: { type: [string, 'null'] }
+            createdById: { $ref: '#/components/schemas/Id' }
+            approvedById: { type: [string, 'null'], format: uuid }
+            approvedAt: { type: [string, 'null'], format: date-time }
     ScopeType:
       type: string
       enum: [ENTIRE_COURSE, SELECTED_MODULES]
