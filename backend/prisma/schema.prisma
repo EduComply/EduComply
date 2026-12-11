@@ -84,6 +84,7 @@ model User {
   createdQuestions      Question[]                @relation("QuestionCreatedBy")
   retiredQuestions      Question[]                @relation("QuestionRetiredBy")
   questionRevisions     QuestionRevision[]        @relation("QuestionRevisionCreatedBy")
+  lessonQuizItems       LessonQuizQuestion[]      @relation("LessonQuizQuestionCreatedBy")
 
   @@index([roleId])
   @@map("user")
@@ -375,8 +376,9 @@ model Video {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  module    CourseModule @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
-  createdBy User         @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  module    CourseModule         @relation(fields: [moduleId, courseVersionId], references: [id, courseVersionId], onDelete: Restrict)
+  createdBy User                 @relation("VideoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  quizItems LessonQuizQuestion[]
 
   @@unique([moduleId, sequenceOrder])
   @@index([courseVersionId])
@@ -444,10 +446,11 @@ model Question {
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   /// Composite key: a question can never sit in a bank of another course.
-  bank      QuestionBank       @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
-  createdBy User               @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  retiredBy User?              @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+  bank      QuestionBank         @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
+  createdBy User                 @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  retiredBy User?                @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
   revisions QuestionRevision[]
+  quizItems LessonQuizQuestion[]
 
   @@index([bankId])
   @@index([courseId])
@@ -475,4 +478,39 @@ model QuestionRevision {
   @@unique([questionId, revisionNumber])
   @@index([topic])
   @@map("question_revision")
+}
+
+// ── Sprint 2: pre-video and post-video quizzes of a video lesson (SCRUM-59) ────────────────
+// Same-course questions, draft-only changes and no retired questions are enforced by the
+// trigger "lesson_quiz_guard" in migration 20261212100000_lesson_quizzes.
+
+/// PRE: before the video (any score continues). POST: after (or during) the video, compared
+/// with PRE.
+enum LessonQuizKind {
+  PRE
+  POST
+
+  @@map("lesson_quiz_kind")
+}
+
+/// One question of a lesson's PRE or POST quiz, in order. Refers to the question's stable id;
+/// the revision shown is the question's current one while the version is a draft (pinning at
+/// publish is SCRUM-58's job).
+model LessonQuizQuestion {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  videoId       String         @map("video_id") @db.Uuid
+  kind          LessonQuizKind
+  questionId    String         @map("question_id") @db.Uuid
+  sequenceOrder Int            @map("sequence_order") @db.SmallInt
+  createdById   String         @map("created_by_id") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("LessonQuizQuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([videoId, kind, questionId])
+  @@unique([videoId, kind, sequenceOrder])
+  @@index([questionId])
+  @@map("lesson_quiz_question")
 }
