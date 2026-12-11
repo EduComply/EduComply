@@ -10,6 +10,7 @@ import type { Clock } from '../../src/modules/access/application/ports.js';
 import { AuthService } from '../../src/modules/auth/application/authService.js';
 import { CourseService } from '../../src/modules/courses/application/courseService.js';
 import { VideoService } from '../../src/modules/courses/application/videoService.js';
+import { CheckpointService } from '../../src/modules/checkpoints/application/checkpointService.js';
 import { QuestionBankService } from '../../src/modules/questionBanks/application/questionBankService.js';
 import {
   RedisLoginStateRepository,
@@ -20,6 +21,7 @@ import { MemoryRateLimitStore, type RateLimitStore } from '../../src/shared/http
 import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
 import { MemoryAccess } from './memoryAccess.js';
+import { MemoryCheckpoint } from './memoryCheckpoint.js';
 import { MemoryQuestionBank } from './memoryQuestionBank.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
@@ -40,6 +42,7 @@ export function buildAuthApp(
   const clock: Clock = { now: () => new Date(options.now ? options.now() : Date.now()) };
   const access = new AccessService(store, clock);
   const bankStore = new MemoryQuestionBank(store);
+  const checkpointStore = new MemoryCheckpoint(store, bankStore);
   users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
     store.transaction((tx) =>
       revokeAccessOnRoleChange(
@@ -61,6 +64,7 @@ export function buildAuthApp(
     courses: new CourseService(store, clock, (db, list) => access.permissionViews(db, list)),
     videos: new VideoService(store, clock),
     questionBanks: new QuestionBankService(bankStore, clock),
+    checkpoints: new CheckpointService(checkpointStore, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -74,7 +78,7 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users, store, access, bankStore };
+  return { app, redis, idp, users, store, access, bankStore, checkpointStore };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */
