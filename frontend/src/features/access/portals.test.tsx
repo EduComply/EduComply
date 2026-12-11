@@ -309,6 +309,33 @@ describe('Course Creator portal', () => {
     expect(screen.getByText('Create or edit quizzes')).toBeTruthy();
     expect(screen.queryByText('Create or edit videos')).toBeNull();
   });
+
+  it('assigned course cards show the Teacher and filter by search', async () => {
+    const OTHER = {
+      ...GRANT,
+      id: 'perm-2',
+      courseId: 'course-9',
+      courseTitle: 'Respect at Work',
+      courseCode: 'RESP-101',
+      scopeType: 'ENTIRE_COURSE' as const,
+      modules: [],
+    };
+    mockFetch({
+      '/api/v1/me': () => json(200, CREATOR),
+      '/api/v1/me/creator-permissions': () => json(200, { data: [GRANT, OTHER] }),
+    });
+    renderApp('/creator/assigned');
+    const list = await screen.findByRole('list', { name: 'Assigned courses' });
+    expect(within(list).getAllByText('Teacher: Anjali Weerasinghe', { exact: false })).toHaveLength(
+      2,
+    );
+    expect(within(list).getByText('Entire course')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search your assigned courses' }), {
+      target: { value: 'respect' },
+    });
+    expect(screen.queryByRole('link', { name: 'Inclusive Communication' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Respect at Work' })).toBeTruthy();
+  });
 });
 
 describe('Admin entitlement management', () => {

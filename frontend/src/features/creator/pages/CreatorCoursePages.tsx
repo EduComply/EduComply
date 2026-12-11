@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -15,11 +16,21 @@ import {
   OwnedCoursesPage,
 } from '@/features/shared/OwnedCoursePages';
 import { ApiError } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 
-/** Figma 357:1069 "My Assigned Courses" — Teacher-delegated access only. */
+const BANNERS = ['banner-teal', 'banner-amber', 'banner-blue'];
+const bannerFor = (id: string) =>
+  BANNERS[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % BANNERS.length]!;
+
+/**
+ * Figma 357:1069 "My Assigned Courses" — Teacher-delegated access only, as course cards with
+ * the assigned modules and permission scope. Course progress is not tracked yet, so no progress
+ * bar is shown (no invented numbers).
+ */
 export function AssignedCoursesPage() {
   const grants = useResource('my-delegated', (signal) => getMyDelegatedAccess(signal));
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
   return (
     <>
       <div className="page-header">
@@ -31,6 +42,25 @@ export function AssignedCoursesPage() {
           </p>
         </div>
       </div>
+      <div className="course-toolbar">
+        <label className="search-field">
+          <Icon name="search" size={16} />
+          <span className="sr-only">Search your assigned courses</span>
+          <input
+            type="search"
+            className="input"
+            placeholder="Search your assigned courses"
+            value={query}
+            maxLength={100}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      </div>
+      <p className="info-banner">
+        <Icon name="info" size={18} />
+        Only courses a Teacher has shared with you appear here. Access and module scope are set by
+        each course’s Teacher.
+      </p>
       {grants.status === 'loading' && <LoadingState label="Loading assigned courses…" />}
       {grants.status === 'error' && (
         <ErrorState
@@ -46,26 +76,67 @@ export function AssignedCoursesPage() {
             message="When a Teacher gives you access to a course, it appears here."
           />
         ) : (
-          <div>
-            {grants.data.data.map((p: CreatorPermission) => (
-              <article key={p.id} className="permission-item">
-                <div>
-                  <h4>
-                    <Link to={`/creator/assigned/${p.courseId}`}>{p.courseTitle}</Link>
-                  </h4>
-                  <p className="muted">
-                    {p.courseCode} · Teacher {p.grantedBy?.displayName} · since{' '}
-                    {formatDateTime(p.grantedAt)}
-                  </p>
-                  <ScopeSummary permission={p} />
-                  <PermissionChips permission={p} />
-                </div>
-                <span className="status-pill status-active">Delegated</span>
-              </article>
-            ))}
-          </div>
+          (() => {
+            const shown = grants.data.data.filter(
+              (p) =>
+                !q ||
+                (p.courseTitle ?? '').toLowerCase().includes(q) ||
+                (p.courseCode ?? '').toLowerCase().includes(q),
+            );
+            return shown.length === 0 ? (
+              <EmptyState icon="search" title="No matching courses" message="Try another search." />
+            ) : (
+              <ul className="assigned-grid" aria-label="Assigned courses">
+                {shown.map((p: CreatorPermission) => (
+                  <AssignedCourseCard key={p.id} permission={p} />
+                ))}
+              </ul>
+            );
+          })()
         ))}
     </>
+  );
+}
+
+function AssignedCourseCard({ permission: p }: { permission: CreatorPermission }) {
+  const modules = [...p.modules].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+  return (
+    <li className="assigned-card">
+      <div className={`assigned-banner ${bannerFor(p.courseId)}`} aria-hidden="true">
+        <span className="banner-pill">Active access</span>
+        <Icon name="book" size={40} />
+      </div>
+      <div className="assigned-body">
+        <h3 className="assigned-title">
+          <Link to={`/creator/assigned/${p.courseId}`}>{p.courseTitle}</Link>
+        </h3>
+        <p className="muted">
+          <Icon name="user" size={14} /> Teacher: {p.grantedBy?.displayName ?? '–'}
+        </p>
+        <p className="eyebrow">Assigned modules</p>
+        {p.scopeType === 'ENTIRE_COURSE' ? (
+          <p>Entire course</p>
+        ) : (
+          <ul className="bullet-list">
+            {modules.map((m) => (
+              <li key={m.id}>
+                Module {m.sequenceOrder}: {m.title}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="eyebrow">Permission scope</p>
+        <PermissionChips permission={p} />
+        <p className="muted">
+          {p.courseCode} · shared {formatDate(p.grantedAt)}
+        </p>
+        <div className="card-actions">
+          <Link className="btn btn-secondary" to={`/creator/assigned/${p.courseId}`}>
+            Details
+          </Link>
+        </div>
+      </div>
+    </li>
   );
 }
 

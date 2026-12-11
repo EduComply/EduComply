@@ -2881,3 +2881,119 @@ button {
     min-width: 200px;
   }
 }
+
+/* SCRUM-21: My Assigned Courses cards (Figma 357:1069) */
+.info-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 var(--ec-space-4);
+  padding: 10px 14px;
+  border-radius: var(--ec-radius-sm);
+  background: #eaf2fd;
+  color: var(--ec-text);
+  font-size: var(--ec-text-sm);
+}
+
+.info-banner svg {
+  flex: none;
+  color: var(--ec-primary);
+}
+
+.assigned-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--ec-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assigned-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.assigned-banner {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 124px;
+  color: #fff;
+}
+
+.banner-teal {
+  background: linear-gradient(135deg, #2cc5a6, #129a86);
+}
+
+.banner-amber {
+  background: linear-gradient(135deg, #f5b335, #e07b14);
+}
+
+.banner-blue {
+  background: linear-gradient(135deg, #2bb6b0, #1f4f8f);
+}
+
+.banner-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6f8ef;
+  color: #11795a;
+  font-size: var(--ec-text-xs);
+  font-weight: 600;
+}
+
+.assigned-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--ec-space-4) var(--ec-space-5) var(--ec-space-5);
+}
+
+.assigned-body p {
+  margin: 0;
+}
+
+.assigned-title {
+  margin: 0;
+  font-size: var(--ec-text-lg, 1.125rem);
+}
+
+.assigned-title a {
+  color: var(--ec-heading, var(--ec-text));
+  text-decoration: none;
+}
+
+.assigned-title a:hover,
+.assigned-title a:focus-visible {
+  text-decoration: underline;
+}
+
+.eyebrow {
+  margin-top: 8px !important;
+  color: var(--ec-text-muted);
+  font-size: var(--ec-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bullet-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.card-actions {
+  display: flex;
+  gap: var(--ec-space-3);
+  margin-top: auto;
+  padding-top: var(--ec-space-3);
+}
