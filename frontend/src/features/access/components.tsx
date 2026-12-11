@@ -262,7 +262,16 @@ export function OwnedCourseList({ basePath }: { basePath: string }) {
  * Create-course form (Figma "Create Course — Step 1 Basic Information"). Only the basic
  * information step exists in this phase; the owner is always the signed-in user (server).
  */
-export function CreateCourseForm({ onCreated }: { onCreated: (course: Course) => void }) {
+export function CreateCourseForm({
+  onCreated,
+  submitLabel = 'Create course',
+  footer,
+}: {
+  onCreated: (course: Course) => void;
+  submitLabel?: string;
+  /** Extra buttons next to the submit button (e.g. the wizard's Cancel). */
+  footer?: ReactNode;
+}) {
   const { state } = useAuth();
   const me = state.status === 'authenticated' ? state.user : null;
   const [title, setTitle] = useState('');
@@ -361,14 +370,14 @@ export function CreateCourseForm({ onCreated }: { onCreated: (course: Course) =>
           {error}
         </p>
       )}
-      <div>
+      <div className="wizard-actions">
+        {footer}
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create course'}
+          {busy ? 'Creating…' : submitLabel}
         </button>
       </div>
       <p className="muted">
-        The course starts as draft version 1 owned by you. Videos, quizzes and publishing arrive in
-        later phases.
+        The course starts as draft version 1 owned by you. You can change everything later.
       </p>
     </form>
   );

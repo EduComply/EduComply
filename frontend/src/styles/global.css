@@ -2997,3 +2997,199 @@ button {
   margin-top: auto;
   padding-top: var(--ec-space-3);
 }
+
+/* SCRUM-21: Create Course wizard (Figma 320:125 … 321:578) */
+.breadcrumb {
+  margin: 0 0 2px;
+  font-size: var(--ec-text-xs);
+}
+
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0 0 var(--ec-space-4);
+  padding: 16px 20px;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+  list-style: none;
+}
+
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ec-text-muted);
+}
+
+.wizard-step > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.wizard-step-number {
+  font-size: var(--ec-text-xs);
+}
+
+.wizard-step-label {
+  font-size: var(--ec-text-sm);
+  font-weight: 600;
+}
+
+.wizard-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ec-border);
+  border-radius: 50%;
+  font-size: var(--ec-text-xs);
+  font-weight: 700;
+}
+
+.wizard-step.is-current {
+  color: var(--ec-text);
+}
+
+.wizard-step.is-current .wizard-dot {
+  border-color: var(--ec-primary);
+  background: var(--ec-primary);
+  color: #fff;
+}
+
+.wizard-step.is-done {
+  color: var(--ec-text);
+}
+
+.wizard-step.is-done .wizard-dot {
+  border-color: #1fa88f;
+  background: #1fa88f;
+  color: #fff;
+}
+
+.wizard-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--ec-space-4);
+  align-items: start;
+}
+
+.wizard-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ec-space-4);
+}
+
+.info-panel {
+  display: flex;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--ec-radius-card);
+  background: #e8f0fc;
+}
+
+.info-panel svg {
+  flex: none;
+  color: var(--ec-primary);
+}
+
+.info-panel p {
+  margin: 0 0 4px;
+}
+
+.wizard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ec-space-3);
+}
+
+.wizard-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ec-space-3);
+  margin-top: var(--ec-space-4);
+  padding: 14px 20px;
+  border-radius: var(--ec-radius-card);
+  background: var(--ec-surface);
+  box-shadow: var(--ec-shadow-card);
+}
+
+.summary-figure {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.check-line.is-ok svg {
+  color: var(--ec-success);
+}
+
+.check-line.is-warn {
+  color: #9a5b00;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: var(--ec-space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.review-row > div {
+  flex: 1;
+}
+
+.review-row p {
+  margin: 0;
+}
+
+.review-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.review-mark.is-ok {
+  background: var(--ec-success);
+}
+
+.review-mark.is-todo {
+  background: #94a3b8;
+}
+
+.btn-block {
+  width: 100%;
+  margin: 8px 0;
+}
+
+@media (max-width: 960px) {
+  .wizard-layout {
+    grid-template-columns: 1fr;
+  }
+}

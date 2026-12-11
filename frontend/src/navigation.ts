@@ -75,6 +75,8 @@ export const teacherNav: NavItem[] = [
 ];
 
 export const teacherPageTitles: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/teacher\/courses\/new$/, title: 'Create new course' },
+  { pattern: /^\/teacher\/courses\/[^/]+\/setup\/\d$/, title: 'Create course' },
   { pattern: /^\/teacher\/courses\/[^/]+$/, title: 'Course details' },
 ];
 
@@ -89,5 +91,7 @@ export const creatorNav: NavItem[] = [
 
 export const creatorPageTitles: Array<{ pattern: RegExp; title: string }> = [
   { pattern: /^\/creator\/assigned\/[^/]+$/, title: 'Assigned course' },
+  { pattern: /^\/creator\/courses\/new$/, title: 'Create new course' },
+  { pattern: /^\/creator\/courses\/[^/]+\/setup\/\d$/, title: 'Create course' },
   { pattern: /^\/creator\/courses\/[^/]+$/, title: 'Course details' },
 ];

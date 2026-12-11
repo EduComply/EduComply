@@ -275,6 +275,47 @@ describe('Teacher portal', () => {
     });
   });
 
+  it('Create Course wizard: basic information, then modules, then review (publish not yet available)', async () => {
+    const created = { ...COURSE, id: 'course-new', title: 'Conflict Resolution at Work' };
+    const fetch = mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/permissions': () => json(200, perms()),
+      '/api/v1/courses': (_u, init) =>
+        init?.method === 'POST'
+          ? json(201, created)
+          : json(200, { data: [], page: { nextCursor: null, limit: 100 } }),
+      '/api/v1/courses/course-new': () => json(200, created),
+      '/api/v1/courses/course-new/versions/v1': () =>
+        json(200, { ...VERSION, courseId: 'course-new' }),
+    });
+    renderApp('/teacher/courses');
+    fireEvent.click(await screen.findByRole('link', { name: 'Create new course' }));
+    const steps = await screen.findByRole('list', { name: 'Create course steps' });
+    expect(
+      within(steps).getByText('Basic information').closest('li')!.getAttribute('aria-current'),
+    ).toBe('step');
+    fireEvent.change(screen.getByLabelText('Course title'), {
+      target: { value: 'Conflict Resolution at Work' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Course structure' }));
+    expect(await screen.findByRole('heading', { name: 'Structure summary' })).toBeTruthy();
+    const [, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!;
+    expect(JSON.parse(String(init!.body))).toEqual({ title: 'Conflict Resolution at Work' });
+    expect(await screen.findByText('2 modules')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Modules' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Training content' }));
+    expect(await screen.findByText('Training content is not available yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Final assessment' }));
+    expect(await screen.findByText('Final assessment is not available yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Next: Review & publish' }));
+    expect(await screen.findByRole('heading', { name: 'Review your course' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Publish course' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('link', { name: 'Save as draft' }).getAttribute('href')).toBe(
+      '/teacher/courses/course-new',
+    );
+  });
+
   it('a course the Teacher cannot see shows "Course not found" (server 404)', async () => {
     mockFetch({
       '/api/v1/me': () => json(200, TEACHER),
@@ -295,7 +336,7 @@ describe('Course Creator portal', () => {
     });
     renderApp('/creator/courses');
     expect(await screen.findByText('Course creation is not available.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Create new course' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create new course' })).toBeNull();
   });
 
   it('lists delegated courses separately from independent access', async () => {

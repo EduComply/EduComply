@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/authContext';
 import { Card, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -13,7 +13,6 @@ import {
 } from '@/features/access/accessApi';
 import {
   CourseStatusBadge,
-  CreateCourseForm,
   EntitlementBadge,
   OwnedCourseList,
   RestrictedNote,
@@ -37,8 +36,6 @@ export function OwnedCoursesPage({
   description: string;
   noAccessText: ReactNode;
 }) {
-  const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
   const perms = useResource('my-permissions', (signal) => getMyPermissions(signal));
   const canCreate = perms.status === 'ok' && perms.data.capabilities.includes('course.create');
 
@@ -49,11 +46,11 @@ export function OwnedCoursesPage({
           <h2 className="page-title">{title}</h2>
           <p className="muted page-description">{description}</p>
         </div>
-        {canCreate && !creating && (
+        {canCreate && (
           <div className="page-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <Link className="btn btn-primary" to={`${basePath}/new`}>
               Create new course
-            </button>
+            </Link>
           </div>
         )}
       </div>
@@ -62,15 +59,6 @@ export function OwnedCoursesPage({
         <RestrictedNote title="Course creation is not available.">
           <EntitlementBadge state={perms.data.entitlement.status} /> {noAccessText}
         </RestrictedNote>
-      )}
-
-      {creating && (
-        <Card title="Create course — basic information">
-          <CreateCourseForm onCreated={(course) => navigate(`${basePath}/${course.id}`)} />
-          <button type="button" className="btn btn-secondary" onClick={() => setCreating(false)}>
-            Cancel
-          </button>
-        </Card>
       )}
 
       <OwnedCourseList basePath={basePath} />
@@ -201,7 +189,7 @@ function ModulesCard({
   );
 }
 
-function AddModuleForm({
+export function AddModuleForm({
   courseId,
   versionId,
   onAdded,
