@@ -118,7 +118,10 @@ export function AppShell({
           <ul className="nav">
             {nav.map((item) => (
               <li key={item.path}>
-                <NavLink to={`${basePath}/${item.path}`}>{item.label}</NavLink>
+                <NavLink to={`${basePath}/${item.path}`}>
+                  {item.icon && <Icon name={item.icon} size={18} className="nav-icon" />}
+                  <span>{item.label}</span>
+                </NavLink>
               </li>
             ))}
           </ul>

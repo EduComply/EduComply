@@ -2695,3 +2695,13 @@ button {
 .restricted-note {
   margin: var(--ec-space-3) 0;
 }
+
+/* SCRUM-21: staff sidebar icons (Figma Teacher 314:2, Course Creator 355:3) */
+.shell-staff .nav-icon {
+  flex: none;
+  opacity: 0.85;
+}
+
+.shell-staff .nav a[aria-current='page'] .nav-icon {
+  opacity: 1;
+}

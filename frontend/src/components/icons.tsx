@@ -28,6 +28,16 @@ const paths = {
   shield: 'M12 2l8 3v6c0 5-3.5 9.5-8 11-4.5-1.5-8-6-8-11V5z',
   info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 11v6M12 7h.01',
   arrowLeft: 'M19 12H5M12 19l-7-7 7-7',
+  // Staff sidebar (Figma Teacher 314:2 and Course Creator 355:3 portals)
+  grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  bookOpen: 'M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z',
+  userPlus: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6',
+  calendarCheck: 'M4 5h16v16H4zM4 9h16M8 3v4M16 3v4M9 15l2 2 4-4',
+  trending: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  barChart: 'M4 21V3M4 21h17M8 17v-5M12 17V8M16 17v-8M20 17v-3',
+  folderPlus:
+    'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM12 11v6M9 14h6',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
 } as const;
 
 export type IconName = keyof typeof paths;

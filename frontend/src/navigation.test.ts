@@ -36,3 +36,12 @@ describe('role separation in navigation', () => {
     expect(paths.join(' ')).not.toMatch(/learner/);
   });
 });
+
+describe('staff sidebar icons (Figma Teacher 314:2, Course Creator 355:3)', () => {
+  it.each([
+    ['teacher', teacherNav],
+    ['creator', creatorNav],
+  ])('every %s item has an icon', (_name, nav) => {
+    nav.forEach((item) => expect(item.icon, item.label).toBeTruthy());
+  });
+});
