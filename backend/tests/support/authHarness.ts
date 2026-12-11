@@ -10,6 +10,7 @@ import type { Clock } from '../../src/modules/access/application/ports.js';
 import { AuthService } from '../../src/modules/auth/application/authService.js';
 import { CourseService } from '../../src/modules/courses/application/courseService.js';
 import { VideoService } from '../../src/modules/courses/application/videoService.js';
+import { QuestionBankService } from '../../src/modules/questionBanks/application/questionBankService.js';
 import {
   RedisLoginStateRepository,
   RedisSessionRepository,
@@ -19,6 +20,7 @@ import { MemoryRateLimitStore, type RateLimitStore } from '../../src/shared/http
 import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
 import { MemoryAccess } from './memoryAccess.js';
+import { MemoryQuestionBank } from './memoryQuestionBank.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
 export const PORTAL = 'http://localhost:5173';
@@ -37,6 +39,7 @@ export function buildAuthApp(
   const store = new MemoryAccess(users.users);
   const clock: Clock = { now: () => new Date(options.now ? options.now() : Date.now()) };
   const access = new AccessService(store, clock);
+  const bankStore = new MemoryQuestionBank(store);
   users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
     store.transaction((tx) =>
       revokeAccessOnRoleChange(
@@ -57,6 +60,7 @@ export function buildAuthApp(
     access,
     courses: new CourseService(store, clock, (db, list) => access.permissionViews(db, list)),
     videos: new VideoService(store, clock),
+    questionBanks: new QuestionBankService(bankStore, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -70,7 +74,7 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users, store, access };
+  return { app, redis, idp, users, store, access, bankStore };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */

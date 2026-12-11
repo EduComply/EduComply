@@ -27,6 +27,13 @@ export const AuditAction = {
   EntitlementRevoked: 'entitlement.revoked',
   EntitlementExpired: 'entitlement.expired',
   AccessDenied: 'authz.denied',
+  // Sprint 2 — question banks (SCRUM-18)
+  QuestionBankCreated: 'question_bank.created',
+  QuestionBankUpdated: 'question_bank.updated',
+  QuestionBankArchived: 'question_bank.archived',
+  QuestionCreated: 'question.created',
+  QuestionRevised: 'question.revised',
+  QuestionRetired: 'question.retired',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;
