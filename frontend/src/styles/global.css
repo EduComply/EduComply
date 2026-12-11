@@ -2695,3 +2695,91 @@ button {
 .restricted-note {
   margin: var(--ec-space-3) 0;
 }
+
+/* SCRUM-59: lesson quizzes (Figma Creator "Video & Quiz Editor" 361:112, previews 361:653 /
+   361:1430, Teacher "Assessment Preview" 331:790) */
+.quiz-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: var(--ec-space-4);
+  align-items: start;
+}
+
+.quiz-subtitle {
+  margin: -6px 0 var(--ec-space-3);
+  font-size: var(--ec-text-sm);
+}
+
+.quiz-count {
+  margin-left: 4px;
+  font-size: var(--ec-text-xs);
+}
+
+.quiz-list,
+.lesson-quiz-links,
+.lesson-quiz-links ul,
+.preview-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 var(--ec-space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-item,
+.lesson-quiz-links ul li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+  background: var(--ec-surface-subtle);
+}
+
+.lesson-quiz-links ul li {
+  justify-content: space-between;
+}
+
+.quiz-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-item-text p,
+.lesson-quiz-links p {
+  margin: 0;
+}
+
+.quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ec-space-3);
+}
+
+.preview-questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ec-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview-options li {
+  padding: 10px 12px;
+  border: 1px solid var(--ec-border);
+  border-radius: var(--ec-radius-sm);
+}
+
+@media (max-width: 960px) {
+  .quiz-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .quiz-item {
+    flex-wrap: wrap;
+  }
+}

@@ -14,6 +14,7 @@ import {
   OwnedCourseDetailPage,
   OwnedCoursesPage,
 } from '@/features/shared/OwnedCoursePages';
+import { LessonQuizLinks } from '@/features/quizzes/LessonQuizLinks';
 import { ApiError } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 
@@ -170,5 +171,13 @@ export function CreatorOwnCoursesPage() {
 }
 
 export function CreatorOwnCourseDetailPage() {
-  return <OwnedCourseDetailPage backPath="/creator/courses" backLabel="My own courses" />;
+  return (
+    <OwnedCourseDetailPage
+      backPath="/creator/courses"
+      backLabel="My own courses"
+      extra={(course, version) => (
+        <LessonQuizLinks coursePath="/creator/courses" course={course} version={version} />
+      )}
+    />
+  );
 }

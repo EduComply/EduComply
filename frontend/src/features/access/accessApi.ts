@@ -109,6 +109,8 @@ export interface CourseModule {
   title: string;
   description: string | null;
   sequenceOrder: number;
+  /** Video lessons in order (SCRUM-17 version responses). */
+  videos?: Array<{ id: string; title: string; sequenceOrder: number }>;
 }
 
 export interface CourseVersion {

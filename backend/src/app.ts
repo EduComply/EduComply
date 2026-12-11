@@ -6,6 +6,7 @@ import { accessRouter } from './modules/access/presentation/accessRouter.js';
 import { auditRouter } from './modules/audit/presentation/auditRouter.js';
 import { coursesRouter } from './modules/courses/presentation/coursesRouter.js';
 import { contentReviewRouter } from './modules/contentReview/presentation/contentReviewRouter.js';
+import { lessonQuizRouter } from './modules/lessonQuizzes/presentation/lessonQuizRouter.js';
 import { questionBankRouter } from './modules/questionBanks/presentation/questionBankRouter.js';
 import { createAuthGuards } from './modules/auth/presentation/authGuards.js';
 import { authRouter } from './modules/auth/presentation/authRouter.js';
@@ -88,6 +89,7 @@ export function createApp(options: AppOptions = {}): Express {
   );
   app.use(API_PREFIX, contentReviewRouter({ guards, reviews: modules.reviews }));
   app.use(API_PREFIX, questionBankRouter({ guards, questionBanks: modules.questionBanks }));
+  app.use(API_PREFIX, lessonQuizRouter({ guards, lessonQuizzes: modules.lessonQuizzes }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
