@@ -1171,6 +1171,82 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  # ── SCRUM-59 pre-video and post-video quizzes ──
+  /videos/{videoId}/quizzes:
+    parameters: [{ $ref: '#/components/parameters/VideoId' }]
+    get:
+      tags: [Videos]
+      operationId: getLessonQuizzes
+      summary: The lesson's PRE and POST quizzes, in order
+      description: |
+        Staff view (default): each question's current revision with its answer key.
+        `view=learner`: the learner preview (`LearnerQuestion`, built by an allowlist), with no
+        answer key, feedback or explanation. Delegates see lessons of their modules only (404).
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: module.view
+      x-implementation: phase-2
+      parameters:
+        - name: view
+          in: query
+          schema: { type: string, enum: [staff, learner], default: staff }
+      responses:
+        '200':
+          description: Quizzes
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/LessonQuizzes'
+                  - $ref: '#/components/schemas/LessonQuizPreview'
+        '404': { $ref: '#/components/responses/NotFound' }
+  /videos/{videoId}/quizzes/{kind}:
+    put:
+      tags: [Videos]
+      operationId: replaceLessonQuiz
+      summary: Set the lesson's PRE or POST quiz (choose, order, clear)
+      description: |
+        Replaces the whole quiz with `questionIds`, in that order; an empty list clears it. PRE
+        is shown before the video (any score continues); POST after (or during) it and is
+        compared with PRE. Draft versions only (409 `VERSION_NOT_EDITABLE`). At most 20
+        questions, each once (422 `TOO_MANY_QUESTIONS`, `DUPLICATE_QUESTION`). Only active
+        questions of the lesson's course from an active bank (422 `QUESTION_NOT_AVAILABLE`).
+        Owner with an entitlement, or a delegate with "edit quizzes" whose scope includes the
+        lesson's module.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: content.edit_quizzes
+      x-audit: lesson_quiz.updated
+      x-implementation: phase-2
+      parameters:
+        - { $ref: '#/components/parameters/VideoId' }
+        - name: kind
+          in: path
+          required: true
+          schema: { type: string, enum: [pre, post] }
+        - { $ref: '#/components/parameters/CsrfHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [questionIds]
+              properties:
+                questionIds:
+                  type: array
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Both quizzes after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonQuizzes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /videos/{videoId}/upload-url:
     post:
       tags: [Videos]
@@ -3240,6 +3316,52 @@ components:
         retiredAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    LessonQuizItem:
+      description: One question of a lesson quiz (staff view, with the answer key).
+      type: object
+      properties:
+        questionId: { $ref: '#/components/schemas/Id' }
+        order: { type: integer, minimum: 1, maximum: 20 }
+        revision: { type: integer, description: The question's current revision }
+        retired: { type: boolean, description: Retired after it was chosen }
+        content:
+          type: object
+          properties:
+            type: { $ref: '#/components/schemas/QuestionType' }
+            prompt: { type: string }
+            topic: { type: [string, 'null'] }
+            difficulty: { $ref: '#/components/schemas/Difficulty' }
+            explanation: { type: [string, 'null'] }
+            options:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string }
+                  text: { type: string }
+                  isCorrect: { type: boolean }
+                  feedback: { type: [string, 'null'] }
+    LessonQuizzes:
+      type: object
+      properties:
+        videoId: { $ref: '#/components/schemas/Id' }
+        pre:
+          type: array
+          items: { $ref: '#/components/schemas/LessonQuizItem' }
+        post:
+          type: array
+          items: { $ref: '#/components/schemas/LessonQuizItem' }
+    LessonQuizPreview:
+      description: What a learner would see (no answer key).
+      type: object
+      properties:
+        videoId: { $ref: '#/components/schemas/Id' }
+        pre:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerQuestion' }
+        post:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerQuestion' }
     LearnerQuestion:
       description: |
         Learner shape — never contains isCorrect, feedback, explanation, topic or difficulty.
