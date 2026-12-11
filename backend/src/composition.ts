@@ -10,6 +10,8 @@ import {
 } from './modules/access/infrastructure/prismaAccessStore.js';
 import { CourseService } from './modules/courses/application/courseService.js';
 import { VideoService } from './modules/courses/application/videoService.js';
+import { LessonQuizService } from './modules/lessonQuizzes/application/lessonQuizService.js';
+import { PrismaLessonQuizStore } from './modules/lessonQuizzes/infrastructure/prismaLessonQuizStore.js';
 import { QuestionBankService } from './modules/questionBanks/application/questionBankService.js';
 import { PrismaQuestionBankStore } from './modules/questionBanks/infrastructure/prismaQuestionBankStore.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
@@ -50,6 +52,8 @@ export interface AppModules {
   videos: VideoService;
   /** Sprint 2 (SCRUM-18): course-owned reusable question banks. */
   questionBanks: QuestionBankService;
+  /** Sprint 2 (SCRUM-59): pre-video and post-video quizzes of video lessons. */
+  lessonQuizzes: LessonQuizService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -105,6 +109,10 @@ export function createDefaultModules(
     videos: new VideoService(accessStore, systemClock),
     questionBanks: new QuestionBankService(
       new PrismaQuestionBankStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    lessonQuizzes: new LessonQuizService(
+      new PrismaLessonQuizStore(getPrisma, accessStore),
       systemClock,
     ),
     rateLimitStore: createRedisRateLimitStore(),
