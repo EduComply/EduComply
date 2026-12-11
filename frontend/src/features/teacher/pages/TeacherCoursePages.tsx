@@ -1,16 +1,20 @@
 import { Link } from 'react-router-dom';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
+import { Card, EmptyState, ErrorState, LoadingState } from '@/components/ui';
+import { Icon } from '@/components/icons';
 import {
   getGrantedByMe,
+  listOwnedCourses,
+  PERMISSION_LABELS,
   revokePermission,
   type CreatorPermission,
 } from '@/features/access/accessApi';
-import { PermissionChips, ReasonDialog, ScopeSummary } from '@/features/access/components';
+import { PermissionChips, ReasonDialog } from '@/features/access/components';
 import { errorMessage, useResource } from '@/features/admin/useResource';
 import { OwnedCourseDetailPage, OwnedCoursesPage } from '@/features/shared/OwnedCoursePages';
 import { useAuth } from '@/auth/authContext';
 import { useState } from 'react';
-import { DelegationSection } from '../DelegationSection';
+import { initials } from '@/lib/format';
+import { DelegationSection, GrantDialog } from '../DelegationSection';
 
 /** Figma 319:589 "My Courses". */
 export function TeacherCoursesPage() {
@@ -35,13 +39,41 @@ export function TeacherCourseDetailPage() {
   );
 }
 
-/** Figma 322:225 "Course Creators": active grants across the Teacher's courses. */
+/** Short scope text for a grant: "Entire course" or "Module 2" / "Modules 1, 3". */
+function scopeLabel(p: CreatorPermission): string {
+  if (p.scopeType === 'ENTIRE_COURSE') return 'Entire course';
+  const numbers = [...p.modules].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+  return `${numbers.length === 1 ? 'Module' : 'Modules'} ${numbers
+    .map((m) => m.sequenceOrder)
+    .join(', ')}`;
+}
+
+/**
+ * Figma 322:225 "Course Creators": every active grant on the Teacher's courses, as a table,
+ * with a page-level "Grant Creator Access" (review F-16). There is no activity log for
+ * Course Creators yet, so "Last activity" shows "–" rather than an invented value.
+ */
 export function CourseCreatorsPage() {
   const { state } = useAuth();
   const me = state.status === 'authenticated' ? state.user : null;
   const [rev, setRev] = useState(0);
+  const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState<CreatorPermission | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const grants = useResource(`granted-by-me|${rev}`, (signal) => getGrantedByMe(signal));
+  const owned = useResource('owned-courses|grantable', (signal) =>
+    listOwnedCourses({ limit: 100 }, signal),
+  );
+  const grantable =
+    owned.status === 'ok'
+      ? owned.data.data.filter((c) => c.access.actions.includes('delegation.manage'))
+      : [];
+  const done = (message: string) => {
+    setGranting(false);
+    setRevoking(null);
+    setNotice(message);
+    setRev((r) => r + 1);
+  };
 
   return (
     <>
@@ -49,11 +81,34 @@ export function CourseCreatorsPage() {
         <div>
           <h2 className="page-title">Course Creators</h2>
           <p className="muted page-description">
-            Course Creators who can currently work on your courses. Grant new access from a course’s
-            page.
+            Delegate content creation and control exactly what each creator can do.
           </p>
         </div>
+        <div className="page-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={grantable.length === 0}
+            aria-describedby={grantable.length === 0 ? 'grant-unavailable' : undefined}
+            onClick={() => setGranting(true)}
+          >
+            Grant Creator Access
+          </button>
+        </div>
       </div>
+      {owned.status === 'ok' && grantable.length === 0 && (
+        <p id="grant-unavailable" className="muted">
+          {owned.data.data.length === 0
+            ? 'Create a course first, then grant Course Creators access to it.'
+            : 'Granting needs an active entitlement. You can still revoke access.'}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="alert alert-success">
+          {notice}
+        </p>
+      )}
+
       {grants.status === 'loading' && <LoadingState label="Loading Course Creators…" />}
       {grants.status === 'error' && (
         <ErrorState
@@ -66,32 +121,107 @@ export function CourseCreatorsPage() {
           <EmptyState
             icon="user"
             title="No Course Creators yet"
-            message="Open one of your courses and choose “Grant access”."
+            message="Choose “Grant Creator Access” to let a Course Creator work on one of your courses."
           />
         ) : (
-          <div>
-            {grants.data.data.map((p) => (
-              <article key={p.id} className="permission-item">
-                <div>
-                  <h4>
-                    {p.creator?.displayName} <span className="muted">· {p.creator?.email}</span>
-                  </h4>
-                  <p>
-                    <Link to={`/teacher/courses/${p.courseId}`}>{p.courseTitle}</Link>
-                  </p>
-                  <ScopeSummary permission={p} />
-                  <PermissionChips permission={p} />
-                </div>
-                <div className="permission-actions">
-                  <span className="status-pill status-active">Active</span>
-                  <button type="button" className="btn-link danger" onClick={() => setRevoking(p)}>
-                    Revoke access
-                  </button>
-                </div>
-              </article>
-            ))}
+          <div className="table-wrap">
+            <table className="data-table creators-table">
+              <caption className="sr-only">Course Creators with access to your courses</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Creator</th>
+                  <th scope="col">Assigned courses</th>
+                  <th scope="col">Permission status</th>
+                  <th scope="col">Last activity</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grants.data.data.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <div className="person-cell">
+                        <span className="avatar avatar-sm" aria-hidden="true">
+                          {initials(p.creator?.displayName ?? '?')}
+                        </span>
+                        <div>
+                          <p className="strong">{p.creator?.displayName ?? 'Course Creator'}</p>
+                          <p className="muted">{p.creator?.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span className="chip">
+                        {p.courseTitle ?? 'Course'} · {scopeLabel(p)}
+                      </span>
+                      <PermissionChips permission={p} />
+                    </td>
+                    <td>
+                      <span className="status-pill status-active">Active</span>
+                    </td>
+                    <td>
+                      <span aria-label="No activity recorded yet">–</span>
+                    </td>
+                    <td>
+                      <div className="row-actions">
+                        <Link
+                          className="btn-link"
+                          to={`/teacher/courses/${p.courseId}`}
+                          aria-label={`View permissions of ${p.creator?.displayName ?? 'Course Creator'} on ${p.courseTitle ?? 'the course'}`}
+                        >
+                          View permissions →
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn-link danger"
+                          onClick={() => setRevoking(p)}
+                        >
+                          Revoke access
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ))}
+
+      <div className="creators-info">
+        <div className="privacy-note" role="note">
+          <Icon name="shield" />
+          <div>
+            <p className="strong">What Course Creators can’t see</p>
+            <p>
+              Creators only see the course content you share with them. They never see learner
+              names, progress, quiz marks or assessment results.
+            </p>
+          </div>
+        </div>
+        <Card title="Permission levels">
+          <ul className="check-list">
+            {PERMISSION_LABELS.map((l) => (
+              <li key={l.key}>
+                <Icon name="check" size={16} /> {l.label}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+
+      {granting && me && (
+        <GrantDialog
+          course={null}
+          version={null}
+          courses={grantable}
+          existing={null}
+          csrfToken={me.csrfToken}
+          onCancel={() => setGranting(false)}
+          onSaved={(p) =>
+            done(`Access granted to ${p.creator?.displayName ?? 'the Course Creator'}.`)
+          }
+        />
+      )}
       {revoking && me && (
         <ReasonDialog
           title="Revoke access"
@@ -99,8 +229,7 @@ export function CourseCreatorsPage() {
           onCancel={() => setRevoking(null)}
           onConfirm={async (reason) => {
             await revokePermission(revoking.id, reason, me.csrfToken);
-            setRevoking(null);
-            setRev((r) => r + 1);
+            done('Access revoked. It ends on the Course Creator’s next request.');
           }}
         >
           <p>

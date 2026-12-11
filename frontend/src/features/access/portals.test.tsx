@@ -182,6 +182,66 @@ describe('Teacher portal', () => {
     });
   });
 
+  it('Course Creators page: a table of grants, with "–" for last activity (F-16)', async () => {
+    mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/granted-creator-permissions': () => json(200, { data: [GRANT] }),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE], page: { nextCursor: null, limit: 100 } }),
+    });
+    renderApp('/teacher/creators');
+    const table = await screen.findByRole('table', { name: /Course Creators with access/ });
+    const row = within(table).getAllByRole('row')[1]!;
+    expect(within(row).getByText('Ravindu Senanayake')).toBeTruthy();
+    expect(within(row).getByText('Inclusive Communication · Module 2')).toBeTruthy();
+    expect(within(row).getByText('Active')).toBeTruthy();
+    expect(within(row).getByText('–')).toBeTruthy();
+    expect(
+      within(row).getByRole('link', { name: /View permissions of Ravindu Senanayake/ }),
+    ).toHaveProperty('pathname', '/teacher/courses/course-1');
+    expect(screen.getByText('What Course Creators can’t see')).toBeTruthy();
+  });
+
+  it('grants access from the Course Creators page after choosing a course', async () => {
+    const fetch = mockFetch({
+      '/api/v1/me': () => json(200, TEACHER),
+      '/api/v1/me/granted-creator-permissions': () => json(200, { data: [] }),
+      '/api/v1/courses': () =>
+        json(200, { data: [COURSE], page: { nextCursor: null, limit: 100 } }),
+      '/api/v1/courses/course-1/versions/v1': () => json(200, VERSION),
+      '/api/v1/courses/course-1/creator-permissions': () => json(201, GRANT),
+      '/api/v1/course-creators': () =>
+        json(200, {
+          data: [{ id: 'creator-1', displayName: 'Ravindu Senanayake', email: 'r@uni.test' }],
+        }),
+    });
+    renderApp('/teacher/creators');
+    expect(await screen.findByRole('heading', { name: 'No Course Creators yet' })).toBeTruthy();
+    const open = screen.getByRole('button', { name: 'Grant Creator Access' });
+    await waitFor(() => expect(open).toHaveProperty('disabled', false));
+    fireEvent.click(open);
+    const dialog = screen.getByRole('dialog', { name: 'Grant Course Creator access' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Choose' }));
+    fireEvent.change(within(dialog).getByLabelText('2. Course'), {
+      target: { value: 'course-1' },
+    });
+    const selected = within(dialog).getByRole('radio', { name: /Selected modules/ });
+    await waitFor(() => expect(selected).toHaveProperty('disabled', false));
+    fireEvent.click(selected);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Module 1: Understanding/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save permissions' }));
+    expect(await screen.findByText(/Access granted to Ravindu Senanayake/)).toBeTruthy();
+    const [url, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!;
+    expect(String(url)).toContain('/courses/course-1/creator-permissions');
+    expect(JSON.parse(String(init!.body))).toMatchObject({
+      creatorId: 'creator-1',
+      scopeType: 'SELECTED_MODULES',
+      courseVersionId: 'v1',
+      moduleIds: ['m1'],
+    });
+  });
+
   it('a course the Teacher cannot see shows "Course not found" (server 404)', async () => {
     mockFetch({
       '/api/v1/me': () => json(200, TEACHER),

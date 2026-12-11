@@ -2705,3 +2705,67 @@ button {
 .shell-staff .nav a[aria-current='page'] .nav-icon {
   opacity: 1;
 }
+
+/* SCRUM-21: Course Creators table (Figma 322:225, review F-16) */
+.person-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.person-cell p {
+  margin: 0;
+}
+
+.avatar-sm {
+  width: 32px;
+  height: 32px;
+  font-size: var(--ec-text-xs);
+}
+
+.creators-table .chip-list {
+  margin-top: 6px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.creators-info {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ec-space-4);
+  margin-top: var(--ec-space-5);
+}
+
+.creators-info .privacy-note p {
+  margin: 0 0 4px;
+}
+
+.check-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-list svg {
+  color: var(--ec-success, #16a34a);
+}
+
+@media (max-width: 760px) {
+  .creators-info,
+  .check-list {
+    grid-template-columns: 1fr;
+  }
+}
