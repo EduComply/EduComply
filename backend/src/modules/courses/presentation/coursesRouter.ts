@@ -4,6 +4,11 @@ import { validate, validated } from '../../../shared/http/validate.js';
 import { requestContext, rethrowAccessError } from '../../access/presentation/accessRouter.js';
 import type { AuthGuards } from '../../auth/presentation/authGuards.js';
 import type { CourseService } from '../application/courseService.js';
+import {
+  ASSESSMENT_LIMITS as L,
+  QUESTION_DIFFICULTIES,
+  SELECTION_MODES,
+} from '../domain/assessmentConfig.js';
 import type { PublishService } from '../application/publishService.js';
 import type { SegmentService } from '../application/segmentService.js';
 import type { VideoService } from '../application/videoService.js';
@@ -93,6 +98,29 @@ const SegmentPatchBody = z
 const ReviewBody = z.strictObject({
   decision: z.enum(['APPROVE', 'REJECT']),
   comment: z.string().trim().min(3).max(1000).optional(),
+});
+
+const wholeNumber = (min: number, max: number) => z.number().int().min(min).max(max);
+/**
+ * Final-assessment settings (SCRUM-19). Strict: no ids, owner or status from the client. How
+ * the fields fit together (rule totals, duplicates) is checked by the use case (422).
+ */
+const AssessmentConfigBody = z.strictObject({
+  passMarkPercent: wholeNumber(L.passMarkPercent.min, L.passMarkPercent.max),
+  maxAttempts: wholeNumber(L.maxAttempts.min, L.maxAttempts.max),
+  questionCount: wholeNumber(L.questionCount.min, L.questionCount.max),
+  selectionMode: z.enum(SELECTION_MODES),
+  questionBankId: Id.nullable().default(null),
+  rules: z
+    .array(
+      z.strictObject({
+        topic: z.string().trim().max(L.topicLength.max).nullable().default(null),
+        difficulty: z.enum(QUESTION_DIFFICULTIES).nullable().default(null),
+        questionCount: wholeNumber(1, L.questionCount.max),
+      }),
+    )
+    .max(L.rules.max)
+    .default([]),
 });
 
 /** Minimum course ownership, version and module endpoints (Phase 2 foundation). */
@@ -477,6 +505,43 @@ export function coursesRouter(deps: {
         const { segmentId } = validated<z.infer<typeof SegmentIdParams>>(req, 'params');
         const body = validated<z.infer<typeof ReviewBody>>(req, 'body');
         res.json(await segments.review(req.auth!.user, segmentId, body, requestContext(req)));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.get(
+    '/courses/:courseId/versions/:versionId/assessment-config',
+    ...authenticated,
+    validate({ params: VersionParams }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId } = validated<z.infer<typeof VersionParams>>(req, 'params');
+        res.json(await courses.getAssessmentConfig(req.auth!.user, courseId, versionId));
+      } catch (err) {
+        rethrowAccessError(err);
+      }
+    },
+  );
+
+  router.put(
+    '/courses/:courseId/versions/:versionId/assessment-config',
+    ...authenticated,
+    validate({ params: VersionParams, body: AssessmentConfigBody }),
+    async (req, res) => {
+      try {
+        const { courseId, versionId } = validated<z.infer<typeof VersionParams>>(req, 'params');
+        const body = validated<z.infer<typeof AssessmentConfigBody>>(req, 'body');
+        res.json(
+          await courses.saveAssessmentConfig(
+            req.auth!.user,
+            courseId,
+            versionId,
+            body,
+            requestContext(req),
+          ),
+        );
       } catch (err) {
         rethrowAccessError(err);
       }

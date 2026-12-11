@@ -726,6 +726,68 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /courses/{courseId}/versions/{versionId}/assessment-config:
+    parameters:
+      - { $ref: '#/components/parameters/CourseId' }
+      - { $ref: '#/components/parameters/VersionId' }
+    get:
+      tags: [Courses]
+      operationId: getAssessmentConfig
+      summary: Final-assessment settings of a version (pass mark, attempts, question selection)
+      description: |
+        SCRUM-19. `assessmentConfig` is null until the owner saves settings. `editable` is true
+        while the version is a DRAFT and the caller may change the settings. Delegated Course
+        Creators with view access can read but not edit.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.view
+      x-implementation: sprint-2
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assessmentConfig, editable]
+                properties:
+                  assessmentConfig:
+                    oneOf:
+                      - { $ref: '#/components/schemas/AssessmentConfig' }
+                      - { type: 'null' }
+                  editable: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Courses]
+      operationId: saveAssessmentConfig
+      summary: Create or replace the final-assessment settings of a DRAFT version
+      description: |
+        SCRUM-19. Course owner with a course-creation entitlement only (delegates get 403).
+        Rules are replaced as a whole. When rules are given, their question counts must add
+        up to `questionCount`, each rule needs a topic or a difficulty, and two rules cannot
+        have the same topic and difficulty (422 `INVALID_ASSESSMENT_CONFIG`). Published
+        versions are immutable (409 `VERSION_NOT_EDITABLE`): edit a new draft version.
+      x-roles: [TEACHER, COURSE_CREATOR]
+      x-authorization: course.update
+      x-audit: assessment_config.updated
+      x-implementation: sprint-2
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssessmentConfigInput' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssessmentConfig' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   # ───────────────────────────── Courses ─────────────────────────────
   /courses:
     get:
@@ -3998,6 +4060,51 @@ components:
         fixedQuestionIds:
           type: array
           items: { $ref: '#/components/schemas/Id' }
+
+    # ── Final-assessment settings (Sprint 2, SCRUM-19) ──
+    AssessmentRuleInput:
+      type: object
+      required: [questionCount]
+      additionalProperties: false
+      description: Draw `questionCount` questions about `topic` and/or of `difficulty` (at least one of the two).
+      properties:
+        topic: { type: [string, 'null'], maxLength: 100, description: Blank means any topic }
+        difficulty:
+          oneOf:
+            - { $ref: '#/components/schemas/Difficulty' }
+            - { type: 'null' }
+        questionCount: { type: integer, minimum: 1, maximum: 500 }
+    AssessmentConfigInput:
+      type: object
+      required: [passMarkPercent, maxAttempts, questionCount, selectionMode]
+      additionalProperties: false
+      properties:
+        passMarkPercent: { type: integer, minimum: 0, maximum: 100, example: 80 }
+        maxAttempts: { type: integer, minimum: 1, maximum: 100, example: 3 }
+        questionCount: { type: integer, minimum: 1, maximum: 500, example: 10 }
+        selectionMode:
+          type: string
+          enum: [RANDOM, FIXED]
+          description: RANDOM draws new questions for every attempt; FIXED gives every learner the same set.
+        questionBankId:
+          type: [string, 'null']
+          format: uuid
+          description: The bank to draw from. Becomes a foreign key when the question bank (SCRUM-18) lands.
+        rules:
+          type: array
+          maxItems: 50
+          default: []
+          description: Empty means draw from the whole bank.
+          items: { $ref: '#/components/schemas/AssessmentRuleInput' }
+    AssessmentConfig:
+      allOf:
+        - $ref: '#/components/schemas/AssessmentConfigInput'
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            courseVersionId: { $ref: '#/components/schemas/Id' }
+            updatedById: { $ref: '#/components/schemas/Id' }
 
     # ── Assessments ──
     FeedbackMode:

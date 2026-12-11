@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AccessStore,
   AccessTx,
+  AssessmentConfigRecord,
   AuditInput,
   CourseChange,
   CourseRecord,
@@ -32,6 +33,7 @@ interface State {
   segments: SegmentRecord[];
   permissions: PermissionRecord[];
   entitlements: EntitlementRecord[];
+  assessments: AssessmentConfigRecord[];
   audit: AuditInput[];
 }
 
@@ -62,6 +64,7 @@ export class MemoryAccess implements AccessStore {
     segments: [],
     permissions: [],
     entitlements: [],
+    assessments: [],
     audit: [],
   };
   /** Set to make the next transaction fail after its writes (rollback test). */
@@ -282,6 +285,10 @@ export class MemoryAccess implements AccessStore {
         }
         Object.assign(row, change, { updatedAt: new Date() });
         return row;
+      },
+      async getAssessmentConfig(versionId) {
+        const row = s().assessments.find((a) => a.courseVersionId === versionId);
+        return row ? structuredClone(row) : null;
       },
       async lockVersion(courseId, versionId) {
         return s().versions.find((v) => v.id === versionId && v.courseId === courseId) ?? null;
@@ -528,6 +535,23 @@ export class MemoryAccess implements AccessStore {
         row.revokedAt = change.revokedAt;
         row.revokedById = change.revokedById;
         row.revocationReason = change.reason;
+        return structuredClone(row);
+      },
+      async saveAssessmentConfig(data) {
+        // Same rule as trigger assessment_config_guard: only a DRAFT version's settings change.
+        const version = s().versions.find((v) => v.id === data.courseVersionId);
+        if (version?.status !== 'DRAFT') throw new ConstraintViolation('assessment_config_guard');
+        const now = new Date();
+        const existing = s().assessments.find((a) => a.courseVersionId === data.courseVersionId);
+        const row: AssessmentConfigRecord = {
+          id: existing?.id ?? self.nextId(),
+          ...structuredClone(data),
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        };
+        s().assessments = s()
+          .assessments.filter((a) => a !== existing)
+          .concat(row);
         return structuredClone(row);
       },
       async audit(event) {

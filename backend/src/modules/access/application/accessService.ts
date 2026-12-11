@@ -69,6 +69,7 @@ export const AccessAudit = {
   SegmentApproved: AuditAction.SegmentApproved,
   SegmentRejected: AuditAction.SegmentRejected,
   AccessDenied: AuditAction.AccessDenied,
+  AssessmentConfigUpdated: AuditAction.AssessmentConfigUpdated,
 } as const;
 
 // ── Views ──────────────────────────────────────────────────────────────────────────────────

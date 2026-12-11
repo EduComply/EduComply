@@ -78,6 +78,7 @@ model User {
   contentReviewEvents   ContentReviewEvent[]      @relation("ContentReviewActor")
   creatorPermissions    CourseCreatorPermission[] @relation("PermissionCreator")
   grantedPermissions    CourseCreatorPermission[] @relation("PermissionGrantedBy")
+  assessmentConfigs     AssessmentConfig[]        @relation("AssessmentConfigUpdatedBy")
   revokedPermissions    CourseCreatorPermission[] @relation("PermissionRevokedBy")
   entitlements          AccessEntitlement[]       @relation("EntitlementUser")
   grantedEntitlements   AccessEntitlement[]       @relation("EntitlementGrantedBy")
@@ -249,6 +250,7 @@ model CourseVersion {
   modules     CourseModule[]
   permissions CourseCreatorPermission[]
   enrolments  Enrolment[]
+  assessment  AssessmentConfig?
 
   @@unique([courseId, versionNumber])
   @@unique([id, courseId])
@@ -726,4 +728,54 @@ model Notification {
 
   @@index([userId, id])
   @@map("notification")
+}
+
+// ── Sprint 2: final-assessment settings (SCRUM-19) ─────────────────────────────────────────
+
+/// RANDOM: a new draw of questions for every attempt. FIXED: every learner gets the same set.
+enum AssessmentSelectionMode {
+  RANDOM
+  FIXED
+
+  @@map("assessment_selection_mode")
+}
+
+/// Final-assessment settings of one course version: pass mark, attempts and how questions are
+/// drawn. Follows the version: changes only while the version is DRAFT (trigger
+/// assessment_config_guard). Range CHECK constraints live in the migration SQL.
+/// question_bank_id has no foreign key yet: SCRUM-18 adds it with the question_bank table.
+model AssessmentConfig {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  courseVersionId String                  @unique @map("course_version_id") @db.Uuid
+  passMarkPercent Int                     @map("pass_mark_percent") @db.SmallInt
+  maxAttempts     Int                     @map("max_attempts") @db.SmallInt
+  questionCount   Int                     @map("question_count") @db.SmallInt
+  selectionMode   AssessmentSelectionMode @default(RANDOM) @map("selection_mode")
+  questionBankId  String?                 @map("question_bank_id") @db.Uuid
+  updatedById     String                  @map("updated_by_id") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  courseVersion CourseVersion             @relation(fields: [courseVersionId], references: [id], onDelete: Restrict)
+  updatedBy     User                      @relation("AssessmentConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  rules         AssessmentSelectionRule[]
+
+  @@index([updatedById])
+  @@map("assessment_config")
+}
+
+/// "Draw question_count questions about topic and/or of difficulty." When a config has rules,
+/// their counts add up to the config's question_count (checked by the use case).
+model AssessmentSelectionRule {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  assessmentConfigId String              @map("assessment_config_id") @db.Uuid
+  sequenceOrder      Int                 @map("sequence_order") @db.SmallInt
+  topic              String?             @db.VarChar(100)
+  difficulty         QuestionDifficulty?
+  questionCount      Int                 @map("question_count") @db.SmallInt
+
+  assessmentConfig AssessmentConfig @relation(fields: [assessmentConfigId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentConfigId, sequenceOrder])
+  @@map("assessment_selection_rule")
 }

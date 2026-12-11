@@ -18,20 +18,20 @@ Repositories take a `DbClient` (Prisma client **or** transaction client) so a us
 
 ## Module map
 
-| Module          | Base path (`/api/v1`)                                                          | Sprint (proposal v1.1) | Status                                    |
-| --------------- | ------------------------------------------------------------------------------ | ---------------------- | ----------------------------------------- |
-| `health`        | `/health`, `/ready`                                                            | 1                      | Implemented                               |
-| `auth`          | `/auth/*`                                                                      | 1                      | Implemented                               |
-| `users`         | `/me`, `/users`                                                                | 1                      | Implemented                               |
-| `audit`         | `/audit-events`                                                                | 1                      | Implemented                               |
-| `access`        | `/me/permissions`, `/entitlements`, `/creator-permissions`, `/course-creators` | Phase 2                | Implemented (central policies)            |
-| `courses`       | `/courses`, versions, modules                                                  | 2                      | Foundation (ownership, versions, modules) |
-| `questionBanks` | `/courses/{courseId}/question-banks`, questions                                | 2                      | Implemented (SCRUM-18)                    |
-| `enrolments`    | `/courses/{id}/assignments`, `/me/courses`, `/me/notifications`, `/learners`   | 2                      | Implemented (SCRUM-20)                    |
-| `playback`      | `/playback-sessions`                                                           | 3                      | Planned                                   |
-| `assessments`   | `/assessments`, `/attempts`                                                    | 4                      | Planned                                   |
-| `monitoring`    | `/monitoring-events`, `/flags`                                                 | 5                      | Planned                                   |
-| `certificates`  | `/certificates`, `/verify`                                                     | 5                      | Planned                                   |
-| `reports`       | `/reports`                                                                     | 6                      | Planned                                   |
+| Module          | Base path (`/api/v1`)                                                          | Sprint (proposal v1.1) | Status                                            |
+| --------------- | ------------------------------------------------------------------------------ | ---------------------- | ------------------------------------------------- |
+| `health`        | `/health`, `/ready`                                                            | 1                      | Implemented                                       |
+| `auth`          | `/auth/*`                                                                      | 1                      | Implemented                                       |
+| `users`         | `/me`, `/users`                                                                | 1                      | Implemented                                       |
+| `audit`         | `/audit-events`                                                                | 1                      | Implemented                                       |
+| `access`        | `/me/permissions`, `/entitlements`, `/creator-permissions`, `/course-creators` | Phase 2                | Implemented (central policies)                    |
+| `courses`       | `/courses`, versions, modules, assessment settings                             | 2                      | Foundation + final-assessment settings (SCRUM-19) |
+| `questionBanks` | `/courses/{courseId}/question-banks`, questions                                | 2                      | Implemented (SCRUM-18)                            |
+| `enrolments`    | `/courses/{id}/assignments`, `/me/courses`, `/me/notifications`, `/learners`   | 2                      | Implemented (SCRUM-20)                            |
+| `playback`      | `/playback-sessions`                                                           | 3                      | Planned                                           |
+| `assessments`   | `/assessments`, `/attempts`                                                    | 4                      | Planned                                           |
+| `monitoring`    | `/monitoring-events`, `/flags`                                                 | 5                      | Planned                                           |
+| `certificates`  | `/certificates`, `/verify`                                                     | 5                      | Planned                                           |
+| `reports`       | `/reports`                                                                     | 6                      | Planned                                           |
 
 Create a module folder only when its first feature is implemented. Register its router in `src/app.ts`.

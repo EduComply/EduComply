@@ -20,6 +20,8 @@ export const AuditAction = {
   VideoUpdated: 'video.updated',
   VideoDeleted: 'video.deleted',
   VideosReordered: 'video.reordered',
+  // Sprint 2 — content authoring
+  AssessmentConfigUpdated: 'assessment_config.updated',
   // Sprint 2 — SCRUM-61 sensitive video segments
   SegmentCreated: 'video_segment.created',
   SegmentUpdated: 'video_segment.updated',
