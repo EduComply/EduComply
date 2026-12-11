@@ -32,6 +32,8 @@ export const SYSTEM_ACTIONS = [
   'course.list_owned',
   'delegation.directory',
   'delegation.list_received',
+  // Sprint 2 (SCRUM-57): a Course Creator's own submissions and the Teacher's feedback.
+  'submission.list_own',
 ] as const;
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
 
@@ -162,6 +164,7 @@ const SYSTEM_ROLES: Record<SystemAction, readonly StoredRoleName[]> = {
   'course.list_owned': AUTHORING_ROLES,
   'delegation.directory': ['TEACHER'],
   'delegation.list_received': ['COURSE_CREATOR'],
+  'submission.list_own': ['COURSE_CREATOR'],
 };
 
 export function authorizeSystem(actor: Actor, action: SystemAction): Decision {

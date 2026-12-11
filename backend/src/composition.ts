@@ -11,6 +11,8 @@ import {
 import { CourseService } from './modules/courses/application/courseService.js';
 import { PublishService } from './modules/courses/application/publishService.js';
 import { SegmentService } from './modules/courses/application/segmentService.js';
+import { ContentReviewService } from './modules/contentReview/application/contentReviewService.js';
+import { PrismaContentReviewStore } from './modules/contentReview/infrastructure/prismaContentReviewStore.js';
 import { VideoService } from './modules/courses/application/videoService.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
@@ -52,6 +54,8 @@ export interface AppModules {
   segments: SegmentService;
   /** Sprint 2 (SCRUM-58): publishing course versions. */
   publishing: PublishService;
+  /** Sprint 2 (SCRUM-57): content submission and Teacher review. */
+  reviews: ContentReviewService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -107,6 +111,10 @@ export function createDefaultModules(
     videos: new VideoService(accessStore, systemClock),
     segments: new SegmentService(accessStore, systemClock),
     publishing: new PublishService(accessStore, systemClock),
+    reviews: new ContentReviewService(
+      new PrismaContentReviewStore(getPrisma, accessStore),
+      systemClock,
+    ),
     rateLimitStore: createRedisRateLimitStore(),
     cookiePolicy: { secure: env.cookieSecure },
     appOrigin: env.APP_ORIGIN,
