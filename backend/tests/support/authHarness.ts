@@ -13,6 +13,7 @@ import { PublishService } from '../../src/modules/courses/application/publishSer
 import { SegmentService } from '../../src/modules/courses/application/segmentService.js';
 import { ContentReviewService } from '../../src/modules/contentReview/application/contentReviewService.js';
 import { VideoService } from '../../src/modules/courses/application/videoService.js';
+import { QuestionBankService } from '../../src/modules/questionBanks/application/questionBankService.js';
 import {
   RedisLoginStateRepository,
   RedisSessionRepository,
@@ -23,6 +24,7 @@ import { FakeIdentityProvider, type FakeLogin } from './fakeIdp.js';
 import { FakeRedis } from './fakeRedis.js';
 import { MemoryAccess } from './memoryAccess.js';
 import { MemoryContentReview } from './memoryContentReview.js';
+import { MemoryQuestionBank } from './memoryQuestionBank.js';
 import { auditQueryOf, MemoryUsers } from './memoryUsers.js';
 
 export const PORTAL = 'http://localhost:5173';
@@ -42,6 +44,7 @@ export function buildAuthApp(
   const clock: Clock = { now: () => new Date(options.now ? options.now() : Date.now()) };
   const access = new AccessService(store, clock);
   const reviewStore = new MemoryContentReview(store);
+  const bankStore = new MemoryQuestionBank(store);
   users.onRoleChanged = (userId, fromRole, toRole, actorId) =>
     store.transaction((tx) =>
       revokeAccessOnRoleChange(
@@ -65,6 +68,7 @@ export function buildAuthApp(
     segments: new SegmentService(store, clock),
     publishing: new PublishService(store, clock),
     reviews: new ContentReviewService(reviewStore, clock),
+    questionBanks: new QuestionBankService(bankStore, clock),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     cookiePolicy: { secure: false },
     appOrigin: PORTAL,
@@ -78,7 +82,7 @@ export function buildAuthApp(
       redis: async () => ({ status: 'up' }),
     },
   });
-  return { app, redis, idp, users, store, access, reviewStore };
+  return { app, redis, idp, users, store, access, reviewStore, bankStore };
 }
 
 /** Parses Set-Cookie headers into name → { value, attributes }. */

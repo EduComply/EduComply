@@ -40,6 +40,13 @@ export const AuditAction = {
   ContentApproved: 'content.approved',
   ContentApprovedWithoutReview: 'content.approved_without_review',
   ContentChangesRequested: 'content.changes_requested',
+  // Sprint 2 — question banks (SCRUM-18)
+  QuestionBankCreated: 'question_bank.created',
+  QuestionBankUpdated: 'question_bank.updated',
+  QuestionBankArchived: 'question_bank.archived',
+  QuestionCreated: 'question.created',
+  QuestionRevised: 'question.revised',
+  QuestionRetired: 'question.retired',
   // Operations
   DeploymentEnvironmentChanged: 'system.deployment_environment_changed',
 } as const;

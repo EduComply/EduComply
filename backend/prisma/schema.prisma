@@ -83,6 +83,11 @@ model User {
   grantedEntitlements   AccessEntitlement[]       @relation("EntitlementGrantedBy")
   activatedEntitlements AccessEntitlement[]       @relation("EntitlementActivatedBy")
   revokedEntitlements   AccessEntitlement[]       @relation("EntitlementRevokedBy")
+  createdQuestionBanks  QuestionBank[]            @relation("QuestionBankCreatedBy")
+  archivedQuestionBanks QuestionBank[]            @relation("QuestionBankArchivedBy")
+  createdQuestions      Question[]                @relation("QuestionCreatedBy")
+  retiredQuestions      Question[]                @relation("QuestionRetiredBy")
+  questionRevisions     QuestionRevision[]        @relation("QuestionRevisionCreatedBy")
 
   @@index([roleId])
   @@map("user")
@@ -210,6 +215,7 @@ model Course {
   versions            CourseVersion[]
   permissions         CourseCreatorPermission[]
   contentReviewEvents ContentReviewEvent[]
+  questionBanks       QuestionBank[]
 
   @@index([ownerId])
   @@map("course")
@@ -483,4 +489,98 @@ model ContentReviewEvent {
   @@index([videoId, id])
   @@index([courseId])
   @@map("content_review_event")
+}
+
+// ── Sprint 2: reusable question banks (SCRUM-18) ───────────────────────────────────────────
+// Rules Prisma cannot express (per-type answer checks on the options JSON, append-only
+// revisions, no deletes, the partial unique bank name) are hand-written in migration
+// 20261211000000_question_bank.
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+
+  @@map("question_type")
+}
+
+/// Shared with SCRUM-19 selection rules (same name and values as its migration; created
+/// idempotently so either migration may be applied first).
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+
+  @@map("question_difficulty")
+}
+
+/// A reusable bank of questions owned by one course. Never deleted: archiving is one-way and
+/// makes the bank read-only (published versions may still refer to its question revisions).
+model QuestionBank {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  courseId     String    @map("course_id") @db.Uuid
+  name         String    @db.VarChar(150)
+  description  String?
+  createdById  String    @map("created_by_id") @db.Uuid
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  archivedById String?   @map("archived_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy  User       @relation("QuestionBankCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  archivedBy User?      @relation("QuestionBankArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict)
+  questions  Question[]
+
+  @@unique([id, courseId])
+  @@index([courseId])
+  @@map("question_bank")
+}
+
+/// Stable identity of a question (what quizzes and checkpoints refer to). Its content lives in
+/// append-only revisions; current_revision names the one shown for editing. Retiring is
+/// one-way; old revisions stay readable for published course versions.
+model Question {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  bankId          String    @map("bank_id") @db.Uuid
+  courseId        String    @map("course_id") @db.Uuid
+  currentRevision Int       @map("current_revision")
+  createdById     String    @map("created_by_id") @db.Uuid
+  retiredAt       DateTime? @map("retired_at") @db.Timestamptz(6)
+  retiredById     String?   @map("retired_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// Composite key: a question can never sit in a bank of another course.
+  bank      QuestionBank       @relation(fields: [bankId, courseId], references: [id, courseId], onDelete: Restrict)
+  createdBy User               @relation("QuestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  retiredBy User?              @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+  revisions QuestionRevision[]
+
+  @@index([bankId])
+  @@index([courseId])
+  @@map("question")
+}
+
+/// One immutable version of a question's content. options is a JSON array of
+/// { id, text, isCorrect, feedback } checked per type by question_revision_options_chk.
+model QuestionRevision {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  questionId     String             @map("question_id") @db.Uuid
+  revisionNumber Int                @map("revision_number")
+  type           QuestionType
+  prompt         String
+  topic          String?            @db.VarChar(100)
+  difficulty     QuestionDifficulty
+  explanation    String?
+  options        Json               @db.JsonB
+  createdById    String             @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  question  Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("QuestionRevisionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([questionId, revisionNumber])
+  @@index([topic])
+  @@map("question_revision")
 }

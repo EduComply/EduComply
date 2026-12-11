@@ -14,6 +14,8 @@ import { SegmentService } from './modules/courses/application/segmentService.js'
 import { ContentReviewService } from './modules/contentReview/application/contentReviewService.js';
 import { PrismaContentReviewStore } from './modules/contentReview/infrastructure/prismaContentReviewStore.js';
 import { VideoService } from './modules/courses/application/videoService.js';
+import { QuestionBankService } from './modules/questionBanks/application/questionBankService.js';
+import { PrismaQuestionBankStore } from './modules/questionBanks/infrastructure/prismaQuestionBankStore.js';
 import { PrismaAuditQuery } from './modules/audit/infrastructure/prismaAuditQuery.js';
 import type { AuditQueryService } from './modules/audit/application/auditQuery.js';
 import { AuthService } from './modules/auth/application/authService.js';
@@ -56,6 +58,8 @@ export interface AppModules {
   publishing: PublishService;
   /** Sprint 2 (SCRUM-57): content submission and Teacher review. */
   reviews: ContentReviewService;
+  /** Sprint 2 (SCRUM-18): course-owned reusable question banks. */
+  questionBanks: QuestionBankService;
   rateLimitStore: RateLimitStore;
   cookiePolicy: CookiePolicy;
   appOrigin: string;
@@ -113,6 +117,10 @@ export function createDefaultModules(
     publishing: new PublishService(accessStore, systemClock),
     reviews: new ContentReviewService(
       new PrismaContentReviewStore(getPrisma, accessStore),
+      systemClock,
+    ),
+    questionBanks: new QuestionBankService(
+      new PrismaQuestionBankStore(getPrisma, accessStore),
       systemClock,
     ),
     rateLimitStore: createRedisRateLimitStore(),
