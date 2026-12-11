@@ -8,12 +8,20 @@ import type { Decision, DenyReason } from '../domain/policies.js';
 export class AccessError extends Error {
   readonly status: 403 | 404 | 409 | 422;
   readonly code: string;
+  /** Optional list of what is wrong (e.g. publish blockers), returned as problem `errors`. */
+  readonly errors: { path: string; message: string }[] | undefined;
 
-  constructor(status: 403 | 404 | 409 | 422, code: string, message: string) {
+  constructor(
+    status: 403 | 404 | 409 | 422,
+    code: string,
+    message: string,
+    errors?: { path: string; message: string }[],
+  ) {
     super(message);
     this.name = 'AccessError';
     this.status = status;
     this.code = code;
+    this.errors = errors;
   }
 }
 

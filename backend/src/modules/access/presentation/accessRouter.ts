@@ -20,6 +20,7 @@ export function rethrowAccessError(err: unknown): never {
   if (err instanceof AccessError) {
     throw new HttpError(err.status, err.code, TITLES[err.status] ?? 'Error', {
       detail: err.message,
+      ...(err.errors ? { errors: err.errors } : {}),
     });
   }
   throw err;

@@ -49,6 +49,10 @@ export interface VersionRecord {
   publishedAt: Date | null;
 }
 
+/** SCRUM-58: publishing a draft and archiving the previously published version. */
+export type VersionStatusChange =
+  { status: 'PUBLISHED'; publishedAt: Date; contentHash: string } | { status: 'ARCHIVED' };
+
 export interface ModuleRecord {
   id: string;
   courseVersionId: string;
@@ -291,6 +295,8 @@ export interface AccessTx extends AccessReader {
     title: string;
     description: string | null;
   }): Promise<CourseRecord>;
+  /** SCRUM-58: DRAFT → PUBLISHED, or PUBLISHED → ARCHIVED (course_version_guard). */
+  updateVersionStatus(id: string, change: VersionStatusChange): Promise<VersionRecord>;
   insertVersion(data: {
     courseId: string;
     versionNumber: number;

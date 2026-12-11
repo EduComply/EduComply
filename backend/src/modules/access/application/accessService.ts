@@ -56,6 +56,7 @@ export const AccessAudit = {
   CourseUpdated: AuditAction.CourseUpdated,
   CourseArchived: AuditAction.CourseArchived,
   VersionCreated: AuditAction.CourseVersionCreated,
+  VersionPublished: AuditAction.CourseVersionPublished,
   ModuleCreated: AuditAction.ModuleCreated,
   VideoCreated: AuditAction.VideoCreated,
   VideoUpdated: AuditAction.VideoUpdated,

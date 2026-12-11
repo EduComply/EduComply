@@ -323,6 +323,9 @@ function accessTx(db: DbClient): AccessTx {
     insertVersion(data) {
       return db.courseVersion.create({ data });
     },
+    updateVersionStatus(id, change) {
+      return db.courseVersion.update({ where: { id }, data: change });
+    },
     insertModule(data) {
       return db.courseModule.create({ data });
     },

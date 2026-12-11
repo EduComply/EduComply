@@ -17,6 +17,7 @@ import type {
   SegmentRecord,
   UserBrief,
   VersionRecord,
+  VersionStatusChange,
   VideoChange,
   VideoRecord,
 } from '../../src/modules/access/application/ports.js';
@@ -431,6 +432,17 @@ export class MemoryAccess implements AccessStore {
           updatedAt: now,
         };
         s().courses.push(row);
+        return { ...row };
+      },
+      async updateVersionStatus(id, change: VersionStatusChange) {
+        const row = s().versions.find((v) => v.id === id);
+        if (!row) throw new ConstraintViolation('course_version_not_found');
+        // course_version_guard: DRAFT → PUBLISHED (with hash and time), PUBLISHED → ARCHIVED.
+        const allowed =
+          (row.status === 'DRAFT' && change.status === 'PUBLISHED') ||
+          (row.status === 'PUBLISHED' && change.status === 'ARCHIVED');
+        if (!allowed) throw new ConstraintViolation('course_version_guard');
+        Object.assign(row, change, { updatedAt: new Date() });
         return { ...row };
       },
       async insertVersion(data) {

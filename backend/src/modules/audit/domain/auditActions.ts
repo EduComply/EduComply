@@ -13,6 +13,7 @@ export const AuditAction = {
   CourseUpdated: 'course.updated',
   CourseArchived: 'course.archived',
   CourseVersionCreated: 'course_version.created',
+  CourseVersionPublished: 'course_version.published',
   ModuleCreated: 'module.created',
   // Sprint 2 — SCRUM-17 video lessons
   VideoCreated: 'video.created',
