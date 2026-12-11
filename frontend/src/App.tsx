@@ -19,6 +19,7 @@ import { QuizPage } from '@/features/learner/pages/QuizPage';
 import { ResultPage } from '@/features/learner/pages/ResultPage';
 import { SettingsPage } from '@/features/learner/pages/SettingsPage';
 import { TrainingPage } from '@/features/learner/pages/TrainingPage';
+import { CheckpointEditorPage } from '@/features/checkpoints/CheckpointEditorPage';
 import { CreatorLayout } from '@/features/creator/CreatorLayout';
 import { CreatorDashboardPage } from '@/features/creator/pages/CreatorDashboardPage';
 import { MySubmissionsPage } from '@/features/creator/pages/CreatorFuturePages';
@@ -99,6 +100,10 @@ export function App() {
         <Route path="dashboard" element={<TeacherDashboardPage />} />
         <Route path="courses" element={<TeacherCoursesPage />} />
         <Route path="courses/:courseId" element={<TeacherCourseDetailPage />} />
+        <Route
+          path="courses/:courseId/lessons/:videoId/checkpoints"
+          element={<CheckpointEditorPage coursePath="/teacher/courses" />}
+        />
         <Route path="creators" element={<CourseCreatorsPage />} />
         <Route path="assignments" element={<LearnerAssignmentsPage />} />
         <Route path="progress" element={<LearnerProgressPage />} />
@@ -122,6 +127,10 @@ export function App() {
         <Route path="assigned/:courseId" element={<AssignedCourseDetailPage />} />
         <Route path="courses" element={<CreatorOwnCoursesPage />} />
         <Route path="courses/:courseId" element={<CreatorOwnCourseDetailPage />} />
+        <Route
+          path="courses/:courseId/lessons/:videoId/checkpoints"
+          element={<CheckpointEditorPage coursePath="/creator/courses" />}
+        />
         <Route path="submissions" element={<MySubmissionsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<NotFoundPage embedded />} />

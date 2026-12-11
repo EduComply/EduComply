@@ -10,6 +10,7 @@ import { errorMessage, useResource } from '@/features/admin/useResource';
 import { OwnedCourseDetailPage, OwnedCoursesPage } from '@/features/shared/OwnedCoursePages';
 import { useAuth } from '@/auth/authContext';
 import { useState } from 'react';
+import { LessonCheckpointLinks } from '@/features/checkpoints/LessonCheckpointLinks';
 import { DelegationSection } from '../DelegationSection';
 
 /** Figma 319:589 "My Courses". */
@@ -30,7 +31,12 @@ export function TeacherCourseDetailPage() {
     <OwnedCourseDetailPage
       backPath="/teacher/courses"
       backLabel="My courses"
-      extra={(course, version) => <DelegationSection course={course} version={version} />}
+      extra={(course, version) => (
+        <>
+          <LessonCheckpointLinks coursePath="/teacher/courses" course={course} version={version} />
+          <DelegationSection course={course} version={version} />
+        </>
+      )}
     />
   );
 }
