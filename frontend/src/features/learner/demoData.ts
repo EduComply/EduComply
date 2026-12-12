@@ -8,6 +8,8 @@
  * achievement or a compliance record.
  */
 
+import type { IconName } from '@/components/icons';
+
 export type CourseStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
 
 export interface DemoLesson {
@@ -15,124 +17,243 @@ export interface DemoLesson {
   title: string;
   durationSec: number;
   description: string;
+  /** Module number and running time as listed in the Figma course details. */
+  module: number;
+  length: string;
+  /** Checkpoint quizzes shown in the lesson list. */
+  checkpoints: number;
 }
+
+/** Thumbnail artwork of a course card (Figma "Course Thumbnail" gradients and icons). */
+export type CourseTheme = 'purple' | 'blue' | 'indigo' | 'slate' | 'cyan' | 'teal' | 'orange';
 
 export interface DemoCourse {
   id: string;
   title: string;
   description: string;
   category: string;
+  /** Overall course progress shown on cards (Figma values). */
   progress: number;
   lessons: DemoLesson[];
   /** Lessons already watched in the demo (by index). */
   completedLessons: number;
   assessmentId?: string;
+  code: string;
+  instructor: string;
+  /** Due date, or completion date for finished courses (YYYY-MM-DD). */
+  dueDate: string;
+  completedOn?: string;
+  theme: CourseTheme;
+  icon: IconName;
+  /** Newly assigned (Figma "New" badge). */
+  isNew?: boolean;
 }
 
+const lesson = (
+  id: string,
+  title: string,
+  description: string,
+  module: number,
+  length: string,
+  checkpoints = 3,
+): DemoLesson => ({ id, title, durationSec: 30, description, module, length, checkpoints });
+
 const dataProtectionLessons: DemoLesson[] = [
-  {
-    id: 'l1',
-    title: 'Why data protection matters',
-    durationSec: 30,
-    description: 'Understand why institutions must protect personal information.',
-  },
-  {
-    id: 'l2',
-    title: 'Types of personal data',
-    durationSec: 30,
-    description: 'Learn to handle personal information safely.',
-  },
-  {
-    id: 'l3',
-    title: 'Collecting data lawfully',
-    durationSec: 30,
-    description: 'Collect only what you need, with a clear purpose and legal basis.',
-  },
-  {
-    id: 'l4',
-    title: 'Storing and sharing records',
-    durationSec: 30,
-    description: 'Keep records secure and share them only with authorised people.',
-  },
-  {
-    id: 'l5',
-    title: 'Reporting a data breach',
-    durationSec: 30,
-    description: 'Recognise a breach and report it promptly through the right channel.',
-  },
+  lesson(
+    'l1',
+    'Why data protection matters',
+    'Understand why institutions must protect personal information.',
+    1,
+    '12:40',
+  ),
+  lesson(
+    'l2',
+    'Types of personal data',
+    'Learn to handle personal information safely.',
+    1,
+    '18:25',
+  ),
+  lesson(
+    'l3',
+    'Collecting data lawfully',
+    'Collect only what you need, with a clear purpose and legal basis.',
+    2,
+    '15:10',
+  ),
+  lesson(
+    'l4',
+    'Storing and sharing records',
+    'Keep records secure and share them only with authorised people.',
+    2,
+    '16:45',
+  ),
+  lesson(
+    'l5',
+    'Reporting a data breach',
+    'Recognise a breach and report it promptly through the right channel.',
+    3,
+    '11:30',
+    2,
+  ),
 ];
 
-const lessonsFor = (topic: string): DemoLesson[] =>
-  ['Introduction', 'Key concepts', 'Applying the rules', 'Case study', 'Summary'].map(
-    (part, i) => ({
-      id: `l${i + 1}`,
-      title: `${topic}: ${part}`,
-      durationSec: 30,
-      description: `Sample lesson ${i + 1} of the ${topic} demonstration course.`,
-    }),
+const respectLessons: DemoLesson[] = [
+  lesson(
+    'l1',
+    'What respect at work means',
+    'Shared expectations for a safe, inclusive workplace.',
+    1,
+    '08:20',
+  ),
+  lesson(
+    'l2',
+    'Recognising workplace harassment',
+    'Spot harassment early. One section carries a content notice.',
+    1,
+    '12:00',
+  ),
+  lesson(
+    'l3',
+    'Responding as a bystander',
+    'Safe ways to step in and support a colleague.',
+    2,
+    '09:45',
+  ),
+  lesson('l4', 'Reporting and support', 'Where to report and the support available.', 2, '07:30'),
+];
+
+const PARTS = [
+  'Introduction',
+  'Key concepts',
+  'Applying the rules',
+  'Case study',
+  'Good practice',
+  'Common mistakes',
+  'Review',
+  'Summary',
+];
+
+const lessonsFor = (topic: string, count: number): DemoLesson[] =>
+  PARTS.slice(0, count).map((part, i) =>
+    lesson(
+      `l${i + 1}`,
+      `${topic}: ${part}`,
+      `Sample lesson ${i + 1} of the ${topic} demonstration course.`,
+      Math.floor(i / 2) + 1,
+      `${10 + ((i * 3) % 9)}:${String((i * 17) % 60).padStart(2, '0')}`,
+    ),
   );
 
+/** The seven Figma courses, in the order of the "My Courses" grid. */
 export const demoCourses: DemoCourse[] = [
   {
-    id: 'workplace-safety-essentials',
-    title: 'Workplace Safety Essentials',
-    description: 'Hazards, safe practices and incident reporting on campus.',
-    category: 'Health and safety',
-    progress: 100,
-    lessons: lessonsFor('Workplace Safety'),
-    completedLessons: 5,
-  },
-  {
-    id: 'software-project',
-    title: 'Software Project',
-    description: 'Secure development practices for institutional software projects.',
-    category: 'IT security',
-    progress: 62,
-    lessons: lessonsFor('Software Project'),
-    completedLessons: 3,
+    id: 'respect-at-work',
+    title: 'Respect at Work',
+    description: 'Recognise, prevent and respond to harassment at work.',
+    category: 'Workplace conduct',
+    progress: 30,
+    lessons: respectLessons,
+    completedLessons: 1,
+    code: 'EC-RW101',
+    instructor: 'Dr. Anjali Weerasinghe',
+    dueDate: '2026-11-20',
+    theme: 'purple',
+    icon: 'heart',
+    isNew: true,
   },
   {
     id: 'machine-learning',
     title: 'Machine Learning',
-    description: 'Responsible handling of personal data in machine-learning work.',
+    description:
+      'Use personal data responsibly — from collecting it lawfully to reporting a breach.',
     category: 'Data protection',
-    progress: 35,
+    progress: 80,
     lessons: dataProtectionLessons,
-    completedLessons: 2,
+    completedLessons: 4,
     assessmentId: 'ml-assignment-1',
+    code: 'EC-ML201',
+    instructor: 'Dr. Shehan Fonseka',
+    dueDate: '2026-10-28',
+    theme: 'blue',
+    icon: 'brain',
+  },
+  {
+    id: 'software-project',
+    title: 'Software Project',
+    description: 'Plan, build and review a team software project from start to finish.',
+    category: 'IT security',
+    progress: 62,
+    lessons: lessonsFor('Software Project', 6),
+    completedLessons: 3,
+    code: 'EC-SP202',
+    instructor: 'Ms. Kaushalya Bandara',
+    dueDate: '2026-11-14',
+    theme: 'indigo',
+    icon: 'gitBranch',
   },
   {
     id: 'computer-architecture',
     title: 'Computer Architecture',
-    description: 'Safe use of laboratory computing equipment and shared systems.',
+    description: 'Processors, memory hierarchy and how instructions are executed.',
     category: 'IT security',
     progress: 0,
-    lessons: lessonsFor('Computer Architecture'),
+    lessons: lessonsFor('Computer Architecture', 8),
     completedLessons: 0,
     assessmentId: 'computer-architecture-quiz-02',
-  },
-  {
-    id: 'fire-safety-and-evacuation',
-    title: 'Fire Safety and Evacuation',
-    description: 'Fire prevention, alarms and evacuation procedures.',
-    category: 'Health and safety',
-    progress: 100,
-    lessons: lessonsFor('Fire Safety'),
-    completedLessons: 5,
+    code: 'EC-CA203',
+    instructor: 'Dr. Nuwan Rathnayake',
+    dueDate: '2026-11-30',
+    theme: 'slate',
+    icon: 'cpu',
   },
   {
     id: 'web-application',
     title: 'Web Application',
-    description: 'Protecting accounts and data in institutional web applications.',
+    description: 'Build secure, accessible web applications from front end to deployment.',
     category: 'IT security',
     progress: 0,
-    lessons: lessonsFor('Web Application'),
+    lessons: lessonsFor('Web Application', 7),
     completedLessons: 0,
     assessmentId: 'web-application-quiz-01',
+    code: 'EC-WA204',
+    instructor: 'Mr. Isuru Gamage',
+    dueDate: '2026-11-05',
+    theme: 'cyan',
+    icon: 'globe',
+  },
+  {
+    id: 'workplace-safety-essentials',
+    title: 'Workplace Safety Essentials',
+    description: 'Hazard awareness, safe work practices and how to report incidents.',
+    category: 'Health and safety',
+    progress: 100,
+    lessons: lessonsFor('Workplace Safety', 6),
+    completedLessons: 6,
+    code: 'EC-WS101',
+    instructor: 'Mr. Ruwan Jayawardena',
+    dueDate: '2026-09-30',
+    completedOn: '2026-09-14',
+    theme: 'teal',
+    icon: 'shield',
+  },
+  {
+    id: 'fire-safety-and-evacuation',
+    title: 'Fire Safety and Evacuation',
+    description: 'Fire prevention, alarms and safe evacuation procedures.',
+    category: 'Health and safety',
+    progress: 100,
+    lessons: lessonsFor('Fire Safety', 4),
+    completedLessons: 4,
+    code: 'EC-FS102',
+    instructor: 'Ms. Dilani Perera',
+    dueDate: '2026-10-15',
+    completedOn: '2026-10-03',
+    theme: 'orange',
+    icon: 'flame',
   },
 ];
 
-export function courseStatus(course: DemoCourse): CourseStatus {
+export function courseStatus(course: { progress: number }): CourseStatus {
   if (course.progress >= 100) return 'COMPLETED';
   if (course.progress > 0) return 'IN_PROGRESS';
   return 'NOT_STARTED';
@@ -404,21 +525,251 @@ export interface DemoCalendarEvent {
 }
 
 export const demoCalendarEvents: DemoCalendarEvent[] = [
-  { date: '2026-10-05', kind: 'completed', title: 'Fire Safety and Evacuation completed' },
-  { date: '2026-10-16', kind: 'training', title: 'Machine Learning — live training session' },
-  { date: '2026-10-28', kind: 'deadline', title: 'ML Assignment 1' },
-  { date: '2026-11-05', kind: 'deadline', title: 'Web Application — Assessment 1' },
-  { date: '2026-11-12', kind: 'training', title: 'Software Project — secure coding workshop' },
-  { date: '2026-11-20', kind: 'deadline', title: 'Computer Architecture Quiz 02' },
+  { date: '2026-10-03', kind: 'completed', title: 'Fire Safety completed' },
+  { date: '2026-10-12', kind: 'training', title: 'Software Project · video 3' },
+  { date: '2026-10-19', kind: 'training', title: 'Machine Learning · video 4' },
+  { date: '2026-10-26', kind: 'training', title: 'Machine Learning · video 5' },
+  { date: '2026-10-28', kind: 'deadline', title: 'ML Assignment 1 due' },
+  { date: '2026-11-05', kind: 'deadline', title: 'Web Application course due' },
+  { date: '2026-11-14', kind: 'deadline', title: 'Software Project course due' },
+  { date: '2026-11-30', kind: 'deadline', title: 'Computer Architecture course due' },
 ];
 
 export const kindLabel: Record<CalendarEventKind, string> = {
-  training: 'Training',
-  deadline: 'Assessment deadline',
-  completed: 'Completed',
+  training: 'Training activity',
+  deadline: 'Deadline',
+  completed: 'Completed course',
 };
 
 export function overallProgress(): number {
   const sum = demoCourses.reduce((acc, c) => acc + c.progress, 0);
   return Math.round(sum / demoCourses.length);
 }
+
+// ── Figma "Learner Portal Interactive Prototype" (242:5) sample content ──
+
+/** Dashboard "Continue learning" panel (Figma 311:266). */
+export const demoContinue = {
+  courseId: 'respect-at-work',
+  lessonIndex: 1,
+  resumeAt: '02:40',
+  hasContentNotice: true,
+};
+
+/** Dashboard "Up next" list. */
+export const demoUpNext = [
+  { title: 'Machine Learning · Video 05', detail: 'Pre-video quiz, then watch', icon: 'clipboard' },
+  { title: 'ML Assignment 1', detail: 'Final assessment · due 28 Oct', icon: 'clock' },
+] as const;
+
+/** Calendar "Upcoming deadlines" (Figma 253:189). */
+export const demoDeadlines = [
+  { date: '2026-10-28', title: 'ML Assignment 1', detail: 'Final assessment', urgent: true },
+  { date: '2026-11-05', title: 'Web Application', detail: 'Course due · 0 of 7 videos' },
+  { date: '2026-11-14', title: 'Software Project', detail: 'Course due · 3 of 6 videos' },
+  { date: '2026-11-30', title: 'Computer Architecture', detail: 'Course due · 0 of 8 videos' },
+];
+
+export type AchievementCategory = 'Milestone' | 'Course' | 'Quiz' | 'Certificate';
+
+export interface DemoAchievement {
+  id: string;
+  title: string;
+  description: string;
+  category: AchievementCategory;
+  icon: IconName;
+  unlockedOn?: string;
+  /** Progress towards a locked achievement, e.g. 2 of 3. */
+  progress?: { done: number; total: number };
+  /** Hint under a locked achievement without progress. */
+  hint?: string;
+}
+
+/** My Achievements (Figma 294:3): 6 of 10 unlocked. */
+export const demoAchievements: DemoAchievement[] = [
+  {
+    id: 'first-lesson',
+    title: 'First Lesson Completed',
+    description: 'Watch your first training video',
+    category: 'Milestone',
+    icon: 'play',
+    unlockedOn: '2026-09-02',
+  },
+  {
+    id: 'course-explorer',
+    title: 'Course Explorer',
+    description: 'Start 4 different courses',
+    category: 'Milestone',
+    icon: 'compass',
+    unlockedOn: '2026-10-12',
+  },
+  {
+    id: 'consistent-learner',
+    title: 'Consistent Learner',
+    description: 'Learn 5 weeks in a row',
+    category: 'Milestone',
+    icon: 'flame',
+    unlockedOn: '2026-10-26',
+  },
+  {
+    id: 'first-course',
+    title: 'First Course Completed',
+    description: 'Complete your first assigned course',
+    category: 'Course',
+    icon: 'flag',
+    unlockedOn: '2026-09-14',
+  },
+  {
+    id: 'course-finisher',
+    title: 'Course Finisher',
+    description: 'Complete 3 assigned courses',
+    category: 'Course',
+    icon: 'bookOpen',
+    progress: { done: 2, total: 3 },
+  },
+  {
+    id: 'knowledge-builder',
+    title: 'Knowledge Builder',
+    description: 'Pass 25 checkpoint quizzes',
+    category: 'Quiz',
+    icon: 'sparkle',
+    unlockedOn: '2026-10-10',
+  },
+  {
+    id: 'improvement-star',
+    title: 'Improvement Star',
+    description: 'Raise your score from a pre-video to a post-video quiz',
+    category: 'Quiz',
+    icon: 'trending',
+    hint: 'Complete a pre & post quiz',
+  },
+  {
+    id: 'early-bird',
+    title: 'Early Bird',
+    description: 'Finish a course 2 weeks before its due date',
+    category: 'Course',
+    icon: 'clock',
+    hint: 'Locked',
+  },
+  {
+    id: 'safety-champion',
+    title: 'Safety Champion',
+    description: 'Earn both safety certificates',
+    category: 'Certificate',
+    icon: 'shield',
+    unlockedOn: '2026-10-03',
+  },
+  {
+    id: 'certified-learner',
+    title: 'Certified Learner',
+    description: 'Earn 3 course certificates',
+    category: 'Certificate',
+    icon: 'award',
+    progress: { done: 2, total: 3 },
+  },
+];
+
+export interface DemoCertificate {
+  id: string;
+  courseId: string;
+  number: string;
+  issuedOn: string;
+  score: number;
+  issuedBy: string;
+}
+
+/** My Certificates (Figma 252:1218). */
+export const demoCertificates: DemoCertificate[] = [
+  {
+    id: 'cert-ws',
+    courseId: 'workplace-safety-essentials',
+    number: 'EC-CERT-2026-00412',
+    issuedOn: '2026-09-14',
+    score: 90,
+    issuedBy: 'Kasun Wijesinghe',
+  },
+  {
+    id: 'cert-fs',
+    courseId: 'fire-safety-and-evacuation',
+    number: 'EC-CERT-2026-00468',
+    issuedOn: '2026-10-03',
+    score: 85,
+    issuedBy: 'Kasun Wijesinghe',
+  },
+];
+
+/** "Certificate availability" hints for courses without a certificate yet. */
+export const certificateHints: Record<string, string> = {
+  'machine-learning': 'Pass ML Assignment 1',
+  'software-project': '62% of training complete',
+  'respect-at-work': '30% of training complete',
+  'computer-architecture': 'Not started',
+  'web-application': 'Not started',
+};
+
+/** My Progress "Quiz & assessment marks" table (Figma 253:2). */
+export interface DemoMarkRow {
+  label: string;
+  pre: string;
+  checkpoints: string;
+  post: string;
+  final: string;
+  passed?: boolean;
+  live?: boolean;
+}
+
+export const demoMarks: DemoMarkRow[] = [
+  {
+    label: 'Workplace Safety Essentials',
+    pre: '58% avg',
+    checkpoints: '15 / 15',
+    post: '92% avg',
+    final: '90% · Passed',
+    passed: true,
+  },
+  {
+    label: 'Fire Safety and Evacuation',
+    pre: '50% avg',
+    checkpoints: '8 / 8',
+    post: '88% avg',
+    final: '85% · Passed',
+    passed: true,
+  },
+  {
+    label: 'Machine Learning · videos 1–4',
+    pre: '54% avg',
+    checkpoints: '12 / 12',
+    post: '86% avg',
+    final: 'Locked',
+  },
+  {
+    label: 'Machine Learning · video 05 (live)',
+    pre: '— not taken',
+    checkpoints: '0 / 2',
+    post: '— not taken',
+    final: 'Locked',
+    live: true,
+  },
+  {
+    label: 'Software Project',
+    pre: '47% avg',
+    checkpoints: '7 / 7',
+    post: '81% avg',
+    final: 'Locked',
+  },
+  { label: 'Respect at Work', pre: '67% avg', checkpoints: '1 / 1', post: '—', final: 'Locked' },
+];
+
+/** Final assessment state per course (Figma "Final assessments & certificates"). */
+export const demoFinalStates: Record<
+  string,
+  { state: 'passed' | 'locked'; note: string; score?: number }
+> = {
+  'workplace-safety-essentials': { state: 'passed', note: 'Certificate earned', score: 90 },
+  'fire-safety-and-evacuation': { state: 'passed', note: 'Certificate earned', score: 85 },
+  'machine-learning': { state: 'locked', note: 'Unlocks after video 05' },
+  'software-project': { state: 'locked', note: '3 of 6 videos left' },
+  'respect-at-work': { state: 'locked', note: '3 of 4 videos left' },
+};
+
+export const demoLearningStreakWeeks = 5;
