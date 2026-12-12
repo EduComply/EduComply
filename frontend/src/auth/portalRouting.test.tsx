@@ -129,12 +129,14 @@ describe('portal separation', () => {
     await screen.findByRole('navigation', { name: 'Learner portal' });
     expect(navLabels('Learner portal')).toEqual([
       'Dashboard',
-      'My Training',
+      'My Courses',
       'Assessments',
       'My Progress',
+      'My Achievements',
+      'My Certificates',
+      'Calendar',
       'Profile',
       'Settings',
-      'Calendar',
     ]);
     expect(screen.queryByRole('navigation', { name: 'Admin portal' })).toBeNull();
   });
