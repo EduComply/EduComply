@@ -465,7 +465,8 @@ describe('Achievements and Certificates', () => {
   it('shows the two sample certificates, a locked one and a preview dialog', async () => {
     renderApp('/learner/certificates');
     expect(await screen.findByRole('heading', { name: 'Earned certificates' })).toBeTruthy();
-    expect(screen.getByText('EC-CERT-2026-00412 · Issued 14 Sep 2026')).toBeTruthy();
+    // en-GB writes September as "Sep" or "Sept" depending on the ICU version.
+    expect(screen.getByText(/^EC-CERT-2026-00412 · Issued 14 Sept? 2026$/)).toBeTruthy();
     expect(
       (
         screen.getByRole('button', {
@@ -514,7 +515,9 @@ describe('Profile and Settings', () => {
       screen.getByRole('switch', { name: 'Weekly progress summary' }).getAttribute('aria-checked'),
     ).toBe('false');
     expect(screen.getByText(/EduComply never sees or stores your password/)).toBeTruthy();
-    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    // No password field: passwords belong to the institution's sign-in service.
+    expect(screen.queryByLabelText(/password/i, { selector: 'input' })).toBeNull();
+    expect(document.querySelector('input[type="password"]')).toBeNull();
   });
 });
 
