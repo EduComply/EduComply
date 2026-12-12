@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/authContext';
 import { Icon } from '@/components/icons';
@@ -27,6 +27,24 @@ interface AppShellProps {
   roleLabel?: string;
   /** Target of the top-bar Search link; hidden when the portal has no search page yet. */
   searchPath?: string | null;
+  /** Staff variant: show the role chip under the logo (the learner sidebar has none). */
+  showRoleChip?: boolean;
+  /** Second line of the sidebar user card; defaults to `roleLabel`. */
+  userSubtitle?: string;
+  /** Adds the Figma "Collapse sidebar" button (icon rail on wide screens). */
+  collapsible?: boolean;
+  /** Content of the Notifications popover; defaults to an honest "no notifications" note. */
+  notificationsPanel?: ReactNode;
+}
+
+const COLLAPSED_KEY = 'ec.sidebarCollapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -43,6 +61,10 @@ export function AppShell({
   variant = 'learner',
   roleLabel,
   searchPath = `${basePath}/training`,
+  showRoleChip = true,
+  userSubtitle,
+  collapsible = false,
+  notificationsPanel,
 }: AppShellProps) {
   const staff = variant === 'staff';
   const { pathname } = useLocation();
@@ -54,6 +76,7 @@ export function AppShell({
   const notificationsOpen = notificationsOpenAt === pathname;
   const setNavOpen = (open: boolean) => setNavOpenAt(open ? pathname : null);
   const setNotificationsOpen = (open: boolean) => setNotificationsOpenAt(open ? pathname : null);
+  const [collapsed, setCollapsed] = useState(() => collapsible && readCollapsed());
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -82,6 +105,16 @@ export function AppShell({
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
+    } catch {
+      // Storage unavailable (private mode): the choice lasts for this page only.
+    }
+  };
+
   const handleSignOut = () => {
     setSigningOut(true);
     setSignOutFailed(false);
@@ -92,7 +125,11 @@ export function AppShell({
   };
 
   return (
-    <div className={`shell ${staff ? 'shell-staff' : ''} ${navOpen ? 'nav-open' : ''}`}>
+    <div
+      className={`shell ${staff ? 'shell-staff' : ''} ${navOpen ? 'nav-open' : ''} ${
+        collapsed ? 'sidebar-collapsed' : ''
+      }`}
+    >
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
@@ -102,7 +139,20 @@ export function AppShell({
           <img src={logo} alt={config.appName} />
         </Link>
         {!staff && badge && <p className="sidebar-badge">{badge}</p>}
-        {staff && roleLabel && <p className="role-chip">{roleLabel}</p>}
+        {collapsible && (
+          <button
+            type="button"
+            className="sidebar-collapse"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-controls={sidebarId}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={toggleCollapsed}
+          >
+            <Icon name={collapsed ? 'chevronsRight' : 'chevronsLeft'} size={18} />
+          </button>
+        )}
+        {staff && showRoleChip && roleLabel && <p className="role-chip">{roleLabel}</p>}
         <button
           type="button"
           className="sidebar-close"
@@ -118,7 +168,7 @@ export function AppShell({
           <ul className="nav">
             {nav.map((item) => (
               <li key={item.path}>
-                <NavLink to={`${basePath}/${item.path}`}>
+                <NavLink to={`${basePath}/${item.path}`} title={collapsed ? item.label : undefined}>
                   {item.icon && <Icon name={item.icon} size={18} className="nav-icon" />}
                   <span>{item.label}</span>
                 </NavLink>
@@ -133,7 +183,7 @@ export function AppShell({
             </span>
             <div>
               <p className="sidebar-user-name">{user.displayName}</p>
-              <p className="muted">{roleLabel}</p>
+              <p className="muted">{userSubtitle ?? roleLabel}</p>
             </div>
           </div>
         )}
@@ -144,7 +194,11 @@ export function AppShell({
           disabled={signingOut || !user}
         >
           <span>{signingOut ? 'Logging out…' : 'Log out'}</span>
-          <img src={logoutIcon} alt="" width={26} height={26} />
+          {collapsible ? (
+            <Icon name="logout" size={20} className="logout-icon" />
+          ) : (
+            <img src={logoutIcon} alt="" width={26} height={26} />
+          )}
         </button>
         {signOutFailed && (
           <p role="alert" className="badge badge-danger" style={{ marginTop: 8 }}>
@@ -193,12 +247,16 @@ export function AppShell({
                   role="dialog"
                   aria-label="Notifications"
                 >
-                  <p>
-                    <strong>No notifications.</strong>
-                  </p>
-                  <p className="muted">
-                    Assignment and deadline notifications arrive in a later sprint.
-                  </p>
+                  {notificationsPanel ?? (
+                    <>
+                      <p>
+                        <strong>No notifications.</strong>
+                      </p>
+                      <p className="muted">
+                        Assignment and deadline notifications arrive in a later sprint.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </div>

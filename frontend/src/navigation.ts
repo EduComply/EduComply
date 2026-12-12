@@ -11,22 +11,28 @@ export interface NavItem {
   icon?: IconName;
 }
 
-/** Learner navigation — order and labels from the Figma sidebar (frames 1:2–1:11). */
+/**
+ * Learner navigation — order, labels and icons from the Figma "Learner Portal Interactive
+ * Prototype" sidebar (242:5, frame 311:119).
+ */
 export const learnerNav: NavItem[] = [
-  { path: 'dashboard', label: 'Dashboard', sprint: 2 },
-  { path: 'training', label: 'My Training', sprint: 2 },
-  { path: 'assessments', label: 'Assessments', sprint: 4 },
-  { path: 'progress', label: 'My Progress', sprint: 4 },
-  { path: 'profile', label: 'Profile', sprint: 1 },
-  { path: 'settings', label: 'Settings', sprint: 6 },
-  { path: 'calendar', label: 'Calendar', sprint: 6 },
+  { path: 'dashboard', label: 'Dashboard', sprint: 2, icon: 'grid' },
+  { path: 'courses', label: 'My Courses', sprint: 2, icon: 'bookOpen' },
+  { path: 'assessments', label: 'Assessments', sprint: 4, icon: 'clipboard' },
+  { path: 'progress', label: 'My Progress', sprint: 4, icon: 'trending' },
+  { path: 'achievements', label: 'My Achievements', sprint: 5, icon: 'trophy' },
+  { path: 'certificates', label: 'My Certificates', sprint: 5, icon: 'award' },
+  { path: 'calendar', label: 'Calendar', sprint: 6, icon: 'calendar' },
+  { path: 'profile', label: 'Profile', sprint: 1, icon: 'user' },
+  { path: 'settings', label: 'Settings', sprint: 6, icon: 'sliders' },
 ];
 
 /**
  * Top-bar titles for nested learner pages (Figma frame titles). The sidebar keeps the
- * parent section active, e.g. the course player highlights "My Training".
+ * parent section active, e.g. Course Details highlights "My Courses".
  */
 export const learnerPageTitles: Array<{ pattern: RegExp; title: string }> = [
+  { pattern: /^\/learner\/courses\/[^/]+$/, title: 'Course Details' },
   { pattern: /^\/learner\/training\/[^/]+$/, title: 'Video Learning' },
   { pattern: /^\/learner\/assessments\/[^/]+\/result$/, title: 'Assessment Results' },
   { pattern: /^\/learner\/assessments\/[^/]+$/, title: 'Interactive Assessment' },
