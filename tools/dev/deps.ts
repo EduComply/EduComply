@@ -147,10 +147,14 @@ export async function checkRedis(url: string | undefined, timeoutMs = 2_500): Pr
 
 // ── Keycloak ─────────────────────────────────────────────────────────
 
-/** Fetches OIDC discovery and verifies the issuer, with a hard deadline. */
+/**
+ * Fetches OIDC discovery and verifies the issuer, with a hard deadline. 5 s: on Windows the
+ * request can wait behind the Neon check that runs at the same time, although Keycloak answers
+ * in well under a second on its own.
+ */
 export async function checkKeycloak(
   issuer: string | undefined,
-  timeoutMs = 3_000,
+  timeoutMs = 5_000,
   fetchImpl: typeof fetch = fetch,
 ): Promise<CheckResult> {
   if (!issuer) {
