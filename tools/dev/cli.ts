@@ -180,7 +180,7 @@ async function dev(): Promise<number> {
 
   const hasEnv = loadEnv();
   const skipDeps = flag('skip-deps-check');
-  const [env, ports, redis, keycloak, db] = await Promise.all([
+  const [env, ports, redis, firstKeycloak, db] = await Promise.all([
     hasEnv
       ? checkEnv()
       : Promise.resolve<CheckResult>({
@@ -201,6 +201,12 @@ async function dev(): Promise<number> {
           configuredTransport(),
         ),
   ]);
+  // A timeout while the other checks run in parallel is usually contention, not Keycloak being
+  // down: check once more on its own before refusing to start.
+  const keycloak =
+    firstKeycloak?.detail === 'not reachable (TIMEOUT)'
+      ? await checkKeycloak(process.env.OIDC_ISSUER)
+      : firstKeycloak;
   const results = [env, ...ports.results, redis, keycloak, db].filter(
     (r): r is CheckResult => r !== null,
   );
