@@ -1,109 +1,142 @@
-import { Card, DemoNotice, StatTile } from '@/components/ui';
-import { formatDate } from '@/lib/format';
+import { DemoNotice } from '@/components/ui';
+import { Icon } from '@/components/icons';
+import { LearnerStat, Panel, Pill, ProgressLine } from '../components';
+import { statusTone } from '../courseView';
 import {
   courseStatus,
-  demoAverageScore,
-  demoCompletionHistory,
+  demoCertificates,
   demoCourses,
-  demoPerformance,
+  demoFinalStates,
+  demoMarks,
   findCourse,
   overallProgress,
   statusLabel,
 } from '../demoData';
 
-/** Bar colour bands as drawn in Figma (low → high: red, yellow, orange, lime, green). */
-function barColor(score: number): string {
-  if (score < 50) return 'var(--ec-chart-1)';
-  if (score < 55) return 'var(--ec-chart-3)';
-  if (score < 70) return 'var(--ec-chart-2)';
-  if (score < 85) return 'var(--ec-chart-4)';
-  return 'var(--ec-chart-5)';
-}
-
-/** Figma frame 1:8 "EduComply / My Progress". */
+/** Figma 253:2 "Learner / My Progress". */
 export function ProgressPage() {
-  const overall = overallProgress();
   const completed = demoCourses.filter((c) => courseStatus(c) === 'COMPLETED').length;
-  const max = Math.max(...demoPerformance.map((p) => p.score), 1);
+  const videosTotal = demoCourses.reduce((n, c) => n + c.lessons.length, 0);
+  const videosDone = demoCourses.reduce((n, c) => n + c.completedLessons, 0);
+  const byProgress = [...demoCourses].sort((a, b) => b.progress - a.progress);
 
   return (
-    <>
+    <div className="lp-page">
       <DemoNotice>
-        Progress and scores are sample values. Validated progress (Sprint 3) and graded attempts
-        (Sprint 4) will replace them; they are not compliance records.
+        Progress, quiz marks and certificates are sample content until video progress and
+        assessments are recorded (Sprints 3–5).
       </DemoNotice>
 
-      <div className="progress-summary">
-        <StatTile label={`${overall}% Overall progress`} value={`${overall}%`} tone="info" />
-        <StatTile label={`${completed} Completed Courses`} value={completed} tone="success" />
-        <StatTile
-          label={`${demoAverageScore}% Average Score`}
-          value={`${demoAverageScore}%`}
-          tone="success"
+      <div className="lp-stat-grid">
+        <LearnerStat
+          icon="trending"
+          tone="teal"
+          value={`${overallProgress()}%`}
+          label="Overall learning progress"
+        />
+        <LearnerStat
+          icon="bookOpen"
+          tone="green"
+          value={`${completed} of ${demoCourses.length}`}
+          label="Courses completed"
+        />
+        <LearnerStat
+          icon="video"
+          tone="teal"
+          value={`${videosDone} of ${videosTotal}`}
+          label={`Videos watched · ${Math.round((videosDone / videosTotal) * 100)}%`}
+        />
+        <LearnerStat
+          icon="award"
+          tone="amber"
+          value={demoCertificates.length}
+          label="Certificates earned"
         />
       </div>
 
-      <div className="grid-2">
-        <Card title="Assessment performance">
-          <div
-            className="chart"
-            role="img"
-            aria-label={`Average assessment score by month: ${demoPerformance
-              .map((p) => `${p.month} ${p.score}%`)
-              .join(', ')}`}
-          >
-            {demoPerformance.map((p) => (
-              <div className="chart-bar" key={p.month}>
-                <span
-                  className="bar"
-                  style={{ height: `${(p.score / max) * 220}px`, background: barColor(p.score) }}
-                  title={`${p.month}: ${p.score}%`}
-                />
-                <span className="label" aria-hidden="true">
-                  {p.month}
-                </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card title="Completion history">
-          {demoCompletionHistory.length === 0 ? (
-            <p className="muted">No completed courses yet.</p>
-          ) : (
-            <ul className="history-list">
-              {demoCompletionHistory.map((h) => (
-                <li key={h.courseId}>
-                  {findCourse(h.courseId)?.title}
-                  <span className="when">Completed {formatDate(`${h.completedOn}T00:00:00`)}</span>
+      <div className="lp-progress-grid">
+        <Panel
+          title="Course progress"
+          subtitle="Video completion by course"
+          labelId="course-progress"
+        >
+          <ul className="lp-course-progress">
+            {byProgress.map((c) => {
+              const status = statusLabel[courseStatus(c)];
+              return (
+                <li key={c.id}>
+                  <span className="lp-row-title">{c.title}</span>
+                  <span className="lp-row-detail">
+                    {c.completedLessons}/{c.lessons.length}
+                  </span>
+                  <ProgressLine
+                    value={c.progress}
+                    label={`${c.title} progress`}
+                    tone={status === 'Completed' ? 'green' : 'teal'}
+                  />
+                  <Pill tone={statusTone(status)}>{status}</Pill>
                 </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+              );
+            })}
+          </ul>
+        </Panel>
+
+        <Panel
+          title="Final assessments & certificates"
+          subtitle="Results and certificate availability"
+          labelId="finals-title"
+        >
+          <ul className="lp-final-list">
+            {Object.entries(demoFinalStates).map(([courseId, state]) => (
+              <li key={courseId}>
+                <span className={`lp-final-icon ${state.state === 'passed' ? 'is-passed' : ''}`}>
+                  <Icon name={state.state === 'passed' ? 'award' : 'lock'} size={16} />
+                </span>
+                <div>
+                  <p className="lp-row-title">{findCourse(courseId)?.title}</p>
+                  <p className="lp-row-detail">{state.note}</p>
+                </div>
+                {state.state === 'passed' ? (
+                  <Pill tone="green">Passed · {state.score}%</Pill>
+                ) : (
+                  <Pill tone="grey">Locked</Pill>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Panel>
       </div>
 
-      <Card title="Course progress" className="stack" as="section">
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <caption className="sr-only">Progress for each assigned course</caption>
-          <thead>
-            <tr style={{ textAlign: 'left', fontSize: 13 }}>
-              <th scope="col">Course</th>
-              <th scope="col">Status</th>
-              <th scope="col">Progress</th>
-            </tr>
-          </thead>
-          <tbody>
-            {demoCourses.map((c) => (
-              <tr key={c.id} style={{ borderTop: '1px solid var(--ec-border)' }}>
-                <td style={{ padding: '10px 0' }}>{c.title}</td>
-                <td>{statusLabel[courseStatus(c)]}</td>
-                <td>{c.progress}%</td>
+      <Panel
+        title="Quiz & assessment marks"
+        subtitle="Pre-video, embedded checkpoint, post-video and final assessment results"
+        labelId="marks-title"
+      >
+        <div className="lp-table-wrap">
+          <table className="lp-table">
+            <thead>
+              <tr>
+                <th scope="col">Course / video</th>
+                <th scope="col">Pre-video quiz</th>
+                <th scope="col">Embedded checkpoints</th>
+                <th scope="col">Post-video quiz</th>
+                <th scope="col">Final assessment</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-    </>
+            </thead>
+            <tbody>
+              {demoMarks.map((row) => (
+                <tr key={row.label} className={row.live ? 'is-live' : ''}>
+                  <th scope="row">{row.label}</th>
+                  <td>{row.pre}</td>
+                  <td>{row.checkpoints}</td>
+                  <td>{row.post}</td>
+                  <td className={row.passed ? 'is-pass' : 'is-muted'}>{row.final}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </div>
   );
 }

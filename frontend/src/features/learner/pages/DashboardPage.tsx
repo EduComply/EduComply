@@ -1,198 +1,184 @@
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, DemoNotice, ProgressBar, StatTile } from '@/components/ui';
-import { firstName, formatDateTime, isoDay } from '@/lib/format';
-import {
-  courseStatus,
-  demoAssessments,
-  demoCalendarEvents,
-  demoCourses,
-  overallProgress,
-} from '../demoData';
+import { DemoNotice } from '@/components/ui';
+import { Icon } from '@/components/icons';
+import heroImage from '@/assets/figma/learner-hero.jpg';
+import { errorMessage, useResource } from '@/features/admin/useResource';
+import { firstName } from '@/lib/format';
+import { CourseCard, CourseThumb, LearnerStat, ProgressLine } from '../components';
+import { realCourseCard } from '../courseView';
+import { demoContinue, demoUpNext, findCourse } from '../demoData';
+import { countByStatus, getMyCourses } from '../learnerApi';
 import { useUser } from '../useUser';
 
-const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-
-/** Small month grid (Figma "Training calendar" card). */
-function MiniCalendar({ today }: { today: Date }) {
-  const year = today.getFullYear();
-  const month = today.getMonth();
-  const first = new Date(year, month, 1);
-  const offset = (first.getDay() + 6) % 7; // Monday first
-  const days = new Date(year, month + 1, 0).getDate();
-  const cells: Array<number | null> = [
-    ...Array<null>(offset).fill(null),
-    ...Array.from({ length: days }, (_, i) => i + 1),
-  ];
-  while (cells.length % 7) cells.push(null);
-  const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
-  const eventDays = new Set(
-    demoCalendarEvents
-      .map((e) => new Date(`${e.date}T00:00:00`))
-      .filter((d) => d.getFullYear() === year && d.getMonth() === month)
-      .map((d) => d.getDate()),
-  );
-  const monthName = today.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-
-  return (
-    <>
-      <p className="month-label">{monthName}</p>
-      <table className="mini-calendar" aria-label={`${monthName} calendar`}>
-        <thead>
-          <tr>
-            {WEEKDAYS.map((d, i) => (
-              <th key={i} scope="col">
-                {d}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week, w) => (
-            <tr key={w}>
-              {week.map((day, i) => (
-                <td
-                  key={i}
-                  className={[
-                    day === today.getDate() ? 'is-today' : '',
-                    day && eventDays.has(day) ? 'has-event' : '',
-                  ].join(' ')}
-                >
-                  {day && <span>{day}</span>}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-/** Figma frame 1:2 "EduComply / Dashboard". */
+/** Figma 311:118 "Learner / Dashboard — Ready". */
 export function DashboardPage() {
   const user = useUser();
-  const inProgress = demoCourses.filter((c) => courseStatus(c) === 'IN_PROGRESS');
-  const completed = demoCourses.filter((c) => courseStatus(c) === 'COMPLETED');
-  const pending = demoAssessments.filter((a) => a.status === 'PENDING');
-  const resume = [...inProgress].sort((a, b) => b.progress - a.progress)[0];
-  const overall = overallProgress();
-  const today = new Date();
-  const upcoming = demoCalendarEvents.filter((e) => e.date >= isoDay(today)).slice(0, 3);
+  const courses = useResource('my-courses', (signal) => getMyCourses(signal));
+  const mine = courses.status === 'ok' ? courses.data.data : [];
+  const counts = countByStatus(mine);
+  const overall = counts.total === 0 ? 0 : Math.round((counts.completed / counts.total) * 100);
+
+  const resume = findCourse(demoContinue.courseId)!;
+  const resumeLesson = resume.lessons[demoContinue.lessonIndex]!;
+  const lessonNo = String(demoContinue.lessonIndex + 1).padStart(2, '0');
 
   return (
-    <>
-      <section className="welcome-banner" aria-labelledby="welcome-title">
-        <div>
-          <h2 id="welcome-title">Welcome back, {firstName(user.displayName)}!</h2>
-          <p>
-            Continue your training and stay on track.
-            {user.lastLoginAt && (
-              <span className="sr-only"> Last sign-in {formatDateTime(user.lastLoginAt)}.</span>
-            )}
+    <div className="lp-page">
+      <section className="lp-hero" aria-labelledby="welcome-title">
+        <div className="lp-hero-text">
+          <h2 id="welcome-title" className="lp-chip-teal">
+            <Icon name="sparkle" size={13} />
+            Welcome back, {firstName(user.displayName)}!
+          </h2>
+          <p className="lp-hero-title">Your Learning Journey Starts Here</p>
+          <p className="lp-hero-lead">
+            Explore new skills, achieve your goals, and grow with every lesson.
+          </p>
+          <div className="lp-actions">
+            <Link className="lp-btn lp-btn-primary lp-btn-lg" to={`/learner/training/${resume.id}`}>
+              <Icon name="play" size={14} />
+              Continue Learning
+            </Link>
+            <Link className="lp-btn lp-btn-outline lp-btn-lg" to="/learner/courses">
+              Explore Courses
+            </Link>
+          </div>
+        </div>
+        <div className="lp-hero-art">
+          <img src={heroImage} alt="" width={512} height={272} />
+          <p className="lp-float-chip lp-float-progress">
+            <span
+              className="lp-mini-ring"
+              style={{ '--pct': `${overall}%` } as CSSProperties}
+              aria-hidden="true"
+            />
+            <span>
+              <span className="lp-float-label">Courses completed</span>
+              <strong>{overall}% complete</strong>
+            </span>
           </p>
         </div>
-        {resume && (
-          <Link className="btn btn-primary" to={`/learner/training/${resume.id}`}>
-            Continue Learning
-          </Link>
-        )}
       </section>
 
-      <div style={{ marginTop: 25 }}>
-        <DemoNotice>
-          Course assignments, progress and assessments below are sample content until the course and
-          assessment services arrive (Sprints 2–4). Your name and sign-in are real.
-        </DemoNotice>
-      </div>
-
-      <div className="stat-grid dashboard-stats">
-        <StatTile
-          label={`${demoCourses.length} Assigned courses`}
-          value={demoCourses.length}
-          tone="info"
+      <div className="lp-stat-grid" aria-label="Your assigned courses">
+        <LearnerStat
+          icon="bookOpen"
+          tone="blue"
+          value={counts.inProgress}
+          label="Courses in progress"
         />
-        <StatTile
-          label={`${inProgress.length} In progress`}
-          value={inProgress.length}
-          tone="success"
+        <LearnerStat
+          icon="check"
+          tone="green"
+          value={`${counts.completed} of ${counts.total}`}
+          label="Courses completed"
         />
-        <StatTile label={`${completed.length} Completed`} value={completed.length} tone="success" />
-        <StatTile
-          label={`${pending.length} Pending assessment${pending.length === 1 ? '' : 's'}`}
-          value={pending.length}
-          tone="danger"
+        <LearnerStat icon="trending" tone="teal" value={`${overall}%`} label="Overall progress" />
+        <LearnerStat
+          icon="calendar"
+          tone="orange"
+          value={counts.notStarted}
+          label="Courses not started"
         />
       </div>
 
-      <div className="grid-2">
-        <Card title="Continue learning">
-          {inProgress.length === 0 ? (
-            <p className="muted">Nothing in progress. Start a course from My Training.</p>
-          ) : (
-            inProgress.map((course) => (
-              <div className="continue-row" key={course.id}>
-                <div>
-                  <p className="course-name">{course.title}</p>
-                  <ProgressBar
-                    value={course.progress}
-                    label={`${course.title} progress`}
-                    showValue={false}
-                  />
-                </div>
-                <Link
-                  className="btn btn-primary"
-                  to={`/learner/training/${course.id}`}
-                  aria-label={`Resume ${course.title}`}
-                >
-                  Resume
-                </Link>
-              </div>
-            ))
-          )}
-        </Card>
-
-        <Card title="Overall progress" className="overall-card">
-          <p className="overall-value" aria-hidden="true">
-            {overall}%
+      <section className="lp-panel lp-continue" aria-labelledby="continue-title">
+        <CourseThumb theme={resume.theme} icon={resume.icon} size="wide" />
+        <div className="lp-continue-body">
+          <p className="lp-eyebrow">Continue learning</p>
+          <h3 id="continue-title" className="lp-continue-title">
+            {resume.title}
+          </h3>
+          <p className="lp-continue-lesson">
+            Video {lessonNo} · {resumeLesson.title}
           </p>
-          <ProgressBar
-            value={overall}
-            label="Overall training progress"
-            showValue={false}
-            tone="success"
-          />
-        </Card>
+          <p className="lp-inline-meta">
+            <span>
+              <Icon name="clock" size={13} />
+              Resume at {demoContinue.resumeAt}
+            </span>
+            {demoContinue.hasContentNotice && (
+              <span>
+                <Icon name="flag" size={13} />
+                Content notice
+              </span>
+            )}
+          </p>
+          <ProgressLine value={resume.progress} label={`${resume.title} progress`} />
+          <div className="lp-actions">
+            <Link
+              className="lp-btn lp-btn-primary"
+              to={`/learner/training/${resume.id}`}
+              aria-label={`Resume ${resume.title}`}
+            >
+              <Icon name="play" size={14} />
+              Resume Lesson
+            </Link>
+            <Link className="lp-btn lp-btn-outline" to={`/learner/courses/${resume.id}`}>
+              View Course
+            </Link>
+          </div>
+        </div>
+        <div className="lp-upnext">
+          <h4>Up next</h4>
+          <ul>
+            {demoUpNext.map((item) => (
+              <li key={item.title}>
+                <span className="lp-upnext-icon">
+                  <Icon name={item.icon} size={16} />
+                </span>
+                <span>
+                  <strong>{item.title}</strong>
+                  <span className="lp-upnext-detail">{item.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+      <DemoNotice>
+        The Continue learning panel shows a sample course until video playback and progress tracking
+        arrive (Sprint 3). Your name and assigned courses are real.
+      </DemoNotice>
 
-        <Card title="Pending training activities">
-          {pending.length === 0 ? (
-            <p className="muted">No pending activities.</p>
-          ) : (
-            <ul className="activity-list">
-              {pending.map((a) => (
-                <li key={a.id}>
-                  <span>{a.title}</span>
-                  <Link to={`/learner/assessments/${a.id}`}>Start</Link>
-                </li>
-              ))}
-              {upcoming.map((e) => (
-                <li key={`${e.date}-${e.title}`} className="muted">
-                  <span>{e.title}</span>
-                  <span>
-                    {new Date(`${e.date}T00:00:00`).toLocaleDateString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
+      <section aria-labelledby="my-courses-title">
+        <div className="lp-section-header">
+          <div>
+            <h2 id="my-courses-title" className="lp-section-title">
+              My Courses
+            </h2>
+            <p className="lp-section-subtitle">
+              Pick up where you left off, or start something new
+            </p>
+          </div>
+          {mine.length > 0 && (
+            <Link className="lp-link-arrow" to="/learner/courses">
+              View all {mine.length} course{mine.length === 1 ? '' : 's'}
+              <Icon name="arrowRight" size={14} />
+            </Link>
           )}
-        </Card>
-
-        <Card title="Training calendar" actions={<Link to="/learner/calendar">Open</Link>}>
-          <MiniCalendar today={today} />
-        </Card>
-      </div>
-    </>
+        </div>
+        {courses.status === 'loading' && <p className="muted">Loading your courses…</p>}
+        {courses.status === 'error' && (
+          <p className="lp-empty" role="alert">
+            {errorMessage(courses.error)}
+          </p>
+        )}
+        {courses.status === 'ok' && mine.length === 0 && (
+          <p className="lp-empty">
+            No courses have been assigned to you yet. Your instructors assign courses, and they
+            appear here and in My Courses.
+          </p>
+        )}
+        {mine.length > 0 && (
+          <div className="lp-course-grid">
+            {mine.slice(0, 3).map((c) => (
+              <CourseCard key={c.enrolmentId} course={realCourseCard(c)} />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

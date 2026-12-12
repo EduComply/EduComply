@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { RequireAuth } from '@/auth/RequireAuth';
-import { AppShell } from '@/components/layout/AppShell';
 import { AdminLayout } from '@/features/admin/AdminLayout';
 import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
 import { CertificatesPage, MonitoringPage, ReportsPage } from '@/features/admin/pages/ContentPages';
@@ -10,15 +9,20 @@ import { LearnersPage } from '@/features/admin/pages/LearnersPage';
 import { UserDetailPage } from '@/features/admin/pages/UserDetailPage';
 import { UsersPage } from '@/features/admin/pages/UsersPage';
 import { AssessmentsPage } from '@/features/learner/pages/AssessmentsPage';
+import { LearnerLayout } from '@/features/learner/LearnerLayout';
+import { AchievementsPage } from '@/features/learner/pages/AchievementsPage';
 import { CalendarPage } from '@/features/learner/pages/CalendarPage';
+import { CertificatesPage as LearnerCertificatesPage } from '@/features/learner/pages/CertificatesPage';
+import { CourseDetailsPage } from '@/features/learner/pages/CourseDetailsPage';
+import { MyCoursesPage } from '@/features/learner/pages/MyCoursesPage';
 import { CoursePlayerPage } from '@/features/learner/pages/CoursePlayerPage';
 import { DashboardPage } from '@/features/learner/pages/DashboardPage';
+import { LearnerProfilePage } from '@/features/learner/pages/LearnerProfilePage';
 import { ProfilePage } from '@/features/learner/pages/ProfilePage';
 import { ProgressPage } from '@/features/learner/pages/ProgressPage';
 import { QuizPage } from '@/features/learner/pages/QuizPage';
 import { ResultPage } from '@/features/learner/pages/ResultPage';
 import { SettingsPage } from '@/features/learner/pages/SettingsPage';
-import { TrainingPage } from '@/features/learner/pages/TrainingPage';
 import { CheckpointEditorPage } from '@/features/checkpoints/CheckpointEditorPage';
 import { CreatorLayout } from '@/features/creator/CreatorLayout';
 import { LessonQuizEditorPage } from '@/features/quizzes/LessonQuizEditorPage';
@@ -48,7 +52,6 @@ import {
   LearnerAssignmentsPage,
   LearnerProgressPage,
 } from '@/features/teacher/pages/TeacherFuturePages';
-import { learnerNav, learnerPageTitles } from '@/navigation';
 import { LandingPage } from '@/pages/LandingPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
@@ -60,32 +63,31 @@ export function App() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
 
-      {/* Learner portal — Figma "EduComply — Learner Portal" (frames 1:2–1:11).
+      {/* Learner portal — Figma "EduComply — Learner Portal Interactive Prototype" (242:5).
           LEARNER only (portal reported by GET /me); staff are sent to their own portal. */}
       <Route
         path="/learner"
         element={
           <RequireAuth portal="learner" redirectToHome>
-            <AppShell
-              basePath="/learner"
-              portalLabel="Learner portal"
-              nav={learnerNav}
-              pageTitles={learnerPageTitles}
-            />
+            <LearnerLayout />
           </RequireAuth>
         }
       >
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="training" element={<TrainingPage />} />
+        <Route path="courses" element={<MyCoursesPage />} />
+        <Route path="courses/:courseId" element={<CourseDetailsPage />} />
+        <Route path="training" element={<Navigate to="/learner/courses" replace />} />
         <Route path="training/:courseId" element={<CoursePlayerPage />} />
         <Route path="assessments" element={<AssessmentsPage />} />
         <Route path="assessments/:assessmentId" element={<QuizPage />} />
         <Route path="assessments/:assessmentId/result" element={<ResultPage />} />
         <Route path="progress" element={<ProgressPage />} />
-        <Route path="profile" element={<ProfilePage />} />
+        <Route path="profile" element={<LearnerProfilePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="achievements" element={<AchievementsPage />} />
+        <Route path="certificates" element={<LearnerCertificatesPage />} />
         <Route path="*" element={<NotFoundPage embedded />} />
       </Route>
 
